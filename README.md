@@ -47,6 +47,7 @@ uv run rlp-asr transcribe dataset/metadata.jsonl -o hypotheses.jsonl
 
 - The Omnilingual CTC models take no language hint. They cover Western Kayah in Kayah Li script (`kyu_Kali`); Eastern Kayah (`eky`) is not supported.
 - Clips of 40 s or longer are refused, not truncated, because the model accepts only shorter clips. The command names each refused clip and exits with status 1. Split long recordings first.
+- Audio that cannot be decoded is refused the same way; the other clips are still transcribed.
 
 ### `score`
 
@@ -67,7 +68,7 @@ overall (5 clips)	CER 15.41%	WER 88.64%
 - Text is normalised to Unicode NFC and whitespace is collapsed.
 - Unicode punctuation is removed unless `--keep-punctuation` is given. That includes the Kayah Li signs cwi (U+A92E) and shya (U+A92F); tone marks are kept.
 - CER counts Unicode code points after NFC, spaces included.
-- The command fails if any reference has no hypothesis.
+- The command fails if there are no references, if any reference has no hypothesis, or if two references share an audio key.
 
 ### `import-export`
 
@@ -89,13 +90,27 @@ The output directory must be empty or not yet exist. It receives:
 - `audio/<id>.flac`: 16 kHz mono
 - `metadata.jsonl`: one row per recording with exactly `file_name`, `text`, `language`, `script`, `speaker`, `variety`, `mode` and `duration_s`.
 
-Exclusion reasons are `unknown_speaker`, `consent_withdrawn`, `no_training_scope`, `rejected_by_validator`, `empty_text`, `audio_outside_audio_dir` and `audio_missing`.
+A recording is excluded, and counted under the first reason that applies, when:
+
+- `invalid_id`: its `id` is not a single plain file name (empty, `.`, `..`, or containing `/` or `\`).
+- `duplicate_id`: another recording has the same `id`. Every copy is excluded, as there is no telling which label is right.
+- `unknown_speaker`: its speaker is not in `speakers.jsonl`.
+- `consent_withdrawn`: its speaker has withdrawn consent.
+- `no_training_scope`: its speaker has not given the `training` scope.
+- `rejected_by_validator`: a validator marked it `bad` without a correction.
+- `empty_text`: its text, after any correction, is empty.
+- `audio_outside_audio_dir`: its audio is not directly under `audio/` in the export.
+- `audio_missing`: its audio is not in the export.
+
+The import fails, and writes nothing to the output directory, if the export is not a readable zip, a JSONL row is not valid JSON or lacks a required field or has one of the wrong type (the error names the file and line), any audio cannot be decoded, or any zip member is larger than 20 MB (JSONL) or 50 MB (anything else) uncompressed or inflates more than 100-fold. The dataset is written into a hidden sibling directory and renamed into place only once complete.
 
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:
 
 - A recording is imported only if its speaker is listed, has not withdrawn consent, and has `training` among their consent scopes.
+- If a speaker is listed more than once, the rows are merged to fail closed: a withdrawal in any row wins, and only scopes present in every row count. The command warns about each repeated speaker.
+- Output files are named by recording id, and an id that is not a plain file name is excluded, so nothing is written outside the output directory.
 - A validation's `corrected_text` replaces the recording's text. A `bad` verdict without a correction excludes the recording, and so does empty text.
 - Consent audio is never read or copied. Only audio under `audio/` in the export is imported.
 - The metadata carries only the fields listed above. Nothing about devices, dates, prompts or English glosses is passed on, and nothing is added.

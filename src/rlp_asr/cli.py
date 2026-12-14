@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 from rlp_asr.import_export import import_export
@@ -53,9 +54,18 @@ def run_transcribe(arguments: argparse.Namespace) -> int:
     return 1 if refused else 0
 
 
+def reference_texts(rows: list[dict]) -> dict[str, str]:
+    """Reference text by audio key; a key given twice is an error, as either text could be the right one."""
+    keys = [row.get("audio") or row["file_name"] for row in rows]
+    duplicates = sorted(key for key, count in Counter(keys).items() if count > 1)
+    if duplicates:
+        raise ValueError(f"duplicate reference(s): {', '.join(duplicates)}")
+    return {key: row["text"] for key, row in zip(keys, rows)}
+
+
 def run_score(arguments: argparse.Namespace) -> int:
     hypotheses = {row["audio"]: row["hypothesis"] for row in read_jsonl(arguments.hypotheses)}
-    references = {row.get("audio") or row["file_name"]: row["text"] for row in read_jsonl(arguments.references)}
+    references = reference_texts(read_jsonl(arguments.references))
     missing = sorted(set(references) - set(hypotheses))
     if missing:
         print(f"no hypothesis for {len(missing)} reference(s): {', '.join(missing)}", file=sys.stderr)
@@ -84,6 +94,8 @@ def run_score(arguments: argparse.Namespace) -> int:
 
 def run_import_export(arguments: argparse.Namespace) -> int:
     report = import_export(arguments.export, arguments.out)
+    if report.duplicate_speakers:
+        print(f"warning: repeated speaker rows merged: {', '.join(report.duplicate_speakers)}", file=sys.stderr)
     print(f"kept {report.kept} recording(s)")
     for reason, count in sorted(report.excluded.items()):
         print(f"excluded {count}: {reason}")

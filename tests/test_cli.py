@@ -23,6 +23,25 @@ def test_score_command_fails_when_hypothesis_missing(tmp_path, capsys):
     assert "a.wav" in capsys.readouterr().err
 
 
+def test_score_command_fails_without_references(tmp_path, capsys):
+    hypotheses = tmp_path / "h.jsonl"
+    references = tmp_path / "r.jsonl"
+    hypotheses.write_text(json.dumps({"audio": "a.wav", "hypothesis": "abcd"}) + "\n")
+    references.write_text("")
+    assert main(["score", str(hypotheses), str(references)]) == 1
+    assert "no references" in capsys.readouterr().err
+
+
+def test_score_command_fails_on_duplicate_reference_keys(tmp_path, capsys):
+    hypotheses = tmp_path / "h.jsonl"
+    references = tmp_path / "r.jsonl"
+    hypotheses.write_text(json.dumps({"audio": "a.wav", "hypothesis": "abcd"}) + "\n")
+    references.write_text(json.dumps({"audio": "a.wav", "text": "abcd"}) + "\n" + json.dumps({"file_name": "a.wav", "text": "x"}) + "\n")
+    assert main(["score", str(hypotheses), str(references)]) == 1
+    error = capsys.readouterr().err
+    assert "duplicate" in error and "a.wav" in error
+
+
 def test_transcribe_command_writes_jsonl(monkeypatch, write_wav, tmp_path):
     clip = write_wav("clip.wav", 0.5)
     monkeypatch.setattr("rlp_asr.cli.create_recogniser", lambda name, cache, threads: FakeRecogniser())
@@ -52,6 +71,23 @@ def test_import_export_command_reports_exclusions(tmp_path, capsys):
     assert main(["import-export", str(export), str(tmp_path / "out")]) == 0
     out = capsys.readouterr().out
     assert "kept 1" in out and "excluded 1: consent_withdrawn" in out
+
+
+def test_import_export_command_reports_a_corrupt_zip_in_one_line(tmp_path, capsys):
+    export = tmp_path / "e.zip"
+    export.write_bytes(b"not a zip")
+    assert main(["import-export", str(export), str(tmp_path / "out")]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and error.count("\n") == 1
+    assert not (tmp_path / "out").exists()
+
+
+def test_import_export_command_warns_about_repeated_speaker_rows(tmp_path, capsys):
+    from test_import_export import recording, speaker, write_export
+
+    export = write_export(tmp_path / "e.zip", [recording("r1", "spk-a")], [speaker("spk-a"), speaker("spk-a")], [])
+    assert main(["import-export", str(export), str(tmp_path / "out")]) == 0
+    assert "warning: repeated speaker rows merged: spk-a" in capsys.readouterr().err
 
 
 def test_fetch_model_command_uses_registry(monkeypatch, tmp_path, capsys):

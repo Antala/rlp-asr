@@ -89,5 +89,8 @@ def score_clip(audio: str, reference: str, hypothesis: str, strip_punctuation: b
 
 
 def score_pairs(pairs: Iterable[tuple[str, str, str]], strip_punctuation: bool = True) -> ScoreResult:
-    """Score (audio, reference, hypothesis) triples."""
-    return ScoreResult([score_clip(audio, reference, hypothesis, strip_punctuation) for audio, reference, hypothesis in pairs])
+    """Score (audio, reference, hypothesis) triples; there must be at least one."""
+    clips = [score_clip(audio, reference, hypothesis, strip_punctuation) for audio, reference, hypothesis in pairs]
+    if not clips:
+        raise ValueError("no references to score")
+    return ScoreResult(clips)

@@ -9,7 +9,7 @@ from typing import Protocol
 
 import numpy as np
 
-from rlp_asr.audio import TARGET_SAMPLE_RATE, ClipTooLongError, check_clip_length, load_audio
+from rlp_asr.audio import TARGET_SAMPLE_RATE, ClipTooLongError, UnreadableAudioError, check_clip_length, load_audio
 
 AUDIO_SUFFIXES = {".wav", ".flac", ".ogg", ".mp3"}
 
@@ -53,14 +53,14 @@ def collect_audio_items(paths: Iterable[Path]) -> list[AudioItem]:
 
 
 def transcribe_items(items: Iterable[AudioItem], recogniser: Recogniser) -> tuple[list[dict], list[str]]:
-    """Transcribe each item; clips too long for the model are refused, not truncated."""
+    """Transcribe each item; unreadable clips and clips too long for the model are refused, not truncated."""
     results = []
     refused = []
     for item in items:
-        samples = load_audio(item.path)
         try:
+            samples = load_audio(item.path)
             check_clip_length(samples)
-        except ClipTooLongError as error:
+        except (UnreadableAudioError, ClipTooLongError) as error:
             refused.append(f"{item.key}: {error}")
             print(f"refused {item.key}: {error}", file=sys.stderr)
             continue

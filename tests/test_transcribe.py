@@ -39,3 +39,12 @@ def test_transcribe_resamples_and_refuses_long_clips(write_wav):
     results, refused = transcribe_items([AudioItem(str(short), short), AudioItem(str(long), long)], recogniser)
     assert results == [{"audio": str(short), "hypothesis": "len16000"}]
     assert len(refused) == 1 and "41.0 s" in refused[0]
+
+
+def test_transcribe_refuses_unreadable_audio_and_carries_on(write_wav, tmp_path):
+    broken = tmp_path / "broken.wav"
+    broken.write_bytes(b"not audio")
+    good = write_wav("good.wav", 1.0)
+    results, refused = transcribe_items([AudioItem("broken.wav", broken), AudioItem("good.wav", good)], FakeRecogniser())
+    assert results == [{"audio": "good.wav", "hypothesis": "len16000"}]
+    assert len(refused) == 1 and refused[0].startswith("broken.wav: ")

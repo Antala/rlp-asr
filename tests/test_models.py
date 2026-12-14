@@ -1,5 +1,6 @@
 import io
 import tarfile
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -47,3 +48,16 @@ def test_fetch_skips_download_when_present(spec, tmp_path):
 def test_model_files_reports_missing_model(spec, tmp_path):
     with pytest.raises(FileNotFoundError, match="fetch-model"):
         model_files(spec, tmp_path)
+
+
+def test_fetch_sets_a_network_timeout(spec, tmp_path, monkeypatch):
+    real_urlopen = urllib.request.urlopen
+    timeouts = []
+
+    def urlopen(url, *arguments, **options):
+        timeouts.append(options.get("timeout"))
+        return real_urlopen(url, *arguments, **options)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    fetch_model(spec, tmp_path / "cache")
+    assert timeouts and timeouts[0] is not None

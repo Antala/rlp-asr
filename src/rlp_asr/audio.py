@@ -16,9 +16,16 @@ class ClipTooLongError(ValueError):
     pass
 
 
+class UnreadableAudioError(ValueError):
+    pass
+
+
 def load_audio(source: Path | BinaryIO) -> np.ndarray:
     """Read any libsndfile format, downmix to mono and resample to 16 kHz."""
-    samples, sample_rate = soundfile.read(source, dtype="float32", always_2d=True)
+    try:
+        samples, sample_rate = soundfile.read(source, dtype="float32", always_2d=True)
+    except soundfile.LibsndfileError as error:
+        raise UnreadableAudioError(error.error_string) from None
     mono = samples.mean(axis=1)
     if sample_rate == TARGET_SAMPLE_RATE:
         return np.ascontiguousarray(mono)

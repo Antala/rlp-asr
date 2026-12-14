@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_CACHE = Path.home() / ".cache" / "rlp-asr" / "models"
+# Applies to each socket operation, not the whole download.
+DOWNLOAD_TIMEOUT_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,7 @@ def fetch_model(spec: ModelSpec, cache: Path = DEFAULT_CACHE) -> tuple[Path, Pat
     with tempfile.TemporaryDirectory(dir=cache) as staging:
         archive = Path(staging) / "model.tar.bz2"
         print(f"Downloading {spec.url}", file=sys.stderr)
-        with urllib.request.urlopen(spec.url) as response, archive.open("wb") as file:
+        with urllib.request.urlopen(spec.url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response, archive.open("wb") as file:
             shutil.copyfileobj(response, file, length=1 << 20)
         with tarfile.open(archive) as tar:
             tar.extractall(staging, filter="data")

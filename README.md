@@ -1,0 +1,117 @@
+# rlp-asr
+
+Speech recognition baseline and dataset tools for the [Refugee Language Project](../rlp-software). The first language is Karenni (Kayah).
+
+This repository covers:
+
+- **Phase 2, baseline:** transcribe consented community clips with existing open models and measure the character error rate.
+- **Phase 4, data preparation:** turn recordings exported from the rlp-app into a training dataset.
+
+## Install
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 or later.
+
+```sh
+uv sync
+```
+
+The optional MMS backend needs `uv sync --extra mms`. It pulls in PyTorch and transformers. See [Licences](#licences) before using it.
+
+## Commands
+
+### `fetch-model`
+
+Downloads the sherpa-onnx int8 build of Meta Omnilingual ASR CTC 300M, about 365 MB unpacked, into `~/.cache/rlp-asr/models`. Nothing is downloaded if the model is already there.
+
+```sh
+uv run rlp-asr fetch-model omnilingual-300m-int8
+uv run rlp-asr fetch-model omnilingual-300m-int8 --cache ./models
+```
+
+Source: `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12.tar.bz2`.
+
+### `transcribe`
+
+Transcribes any of these:
+
+- audio files
+- directories, searched recursively for `.wav`, `.flac`, `.ogg` and `.mp3`
+- a JSONL manifest whose rows have an `audio` or `file_name` path relative to the manifest.
+
+Audio is downmixed to mono and resampled to 16 kHz. Output is JSONL of `{"audio", "hypothesis"}`. For a manifest, `audio` is the path as the manifest wrote it, so it matches the references when scoring.
+
+```sh
+uv run rlp-asr transcribe clips/ -o hypotheses.jsonl
+uv run rlp-asr transcribe dataset/metadata.jsonl -o hypotheses.jsonl
+```
+
+- The Omnilingual CTC models take no language hint. They cover Western Kayah in Kayah Li script (`kyu_Kali`); Eastern Kayah (`eky`) is not supported.
+- Clips of 40 s or longer are refused, not truncated, because the model accepts only shorter clips. The command names each refused clip and exits with status 1. Split long recordings first.
+
+### `score`
+
+Character error rate (CER) and word error rate (WER) for each clip and overall. Overall rates are pooled: total edits divided by total reference length.
+
+```sh
+uv run rlp-asr score hypotheses.jsonl dataset/metadata.jsonl --output scores.json
+```
+
+```text
+tts-0.wav	CER 30.30%	WER 80.00%
+tts-1.wav	CER 15.38%	WER 100.00%
+…
+overall (5 clips)	CER 15.41%	WER 88.64%
+```
+
+- References are JSONL with `audio` or `file_name`, and `text`, so an imported `metadata.jsonl` works as-is.
+- Text is normalised to Unicode NFC and whitespace is collapsed.
+- Unicode punctuation is removed unless `--keep-punctuation` is given. That includes the Kayah Li signs cwi (U+A92E) and shya (U+A92F); tone marks are kept.
+- CER counts Unicode code points after NFC, spaces included.
+- The command fails if any reference has no hypothesis.
+
+### `import-export`
+
+Converts an rlp-app export zip into a Hugging Face–style audio dataset:
+
+```sh
+uv run rlp-asr import-export export.zip datasets/2026-12
+```
+
+```text
+kept 2 recording(s)
+excluded 1: consent_withdrawn
+excluded 1: empty_text
+excluded 1: no_training_scope
+```
+
+The output directory must be empty or not yet exist. It receives:
+
+- `audio/<id>.flac`: 16 kHz mono
+- `metadata.jsonl`: one row per recording with exactly `file_name`, `text`, `language`, `script`, `speaker`, `variety`, `mode` and `duration_s`.
+
+Exclusion reasons are `unknown_speaker`, `consent_withdrawn`, `no_training_scope`, `rejected_by_validator`, `empty_text`, `audio_outside_audio_dir` and `audio_missing`.
+
+## Data safety
+
+Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:
+
+- A recording is imported only if its speaker is listed, has not withdrawn consent, and has `training` among their consent scopes.
+- A validation's `corrected_text` replaces the recording's text. A `bad` verdict without a correction excludes the recording, and so does empty text.
+- Consent audio is never read or copied. Only audio under `audio/` in the export is imported.
+- The metadata carries only the fields listed above. Nothing about devices, dates, prompts or English glosses is passed on, and nothing is added.
+- Import goes into an empty directory, so files from a speaker who has since withdrawn cannot carry over from an earlier import. When consent is withdrawn, re-import from a fresh export and delete the old dataset.
+
+Never commit audio, exports, datasets or models; `.gitignore` excludes them. Tests use generated sine waves, never real speech.
+
+## Licences
+
+- **Code:** [AGPL-3.0](LICENSE).
+- **Meta Omnilingual ASR**, the default model: Apache-2.0. It can be redistributed and shipped in apps.
+- **Meta MMS**: **CC-BY-NC 4.0**. This covers `facebook/mms-1b-all` with the `kyu` adapter, which is the optional `--model mms-1b-all-kyu` backend, and `facebook/mms-tts-kyu`. Use them for internal evaluation only. Never redistribute their weights and never make them a required dependency. The ASR model downloads about 4 GB from Hugging Face on first use.
+
+## Development
+
+```sh
+make test       # pytest
+make coverage   # pytest with coverage; fails under 80 %
+```

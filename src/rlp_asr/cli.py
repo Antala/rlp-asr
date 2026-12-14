@@ -1,0 +1,130 @@
+"""Command line entry point: rlp-asr."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from rlp_asr.import_export import import_export
+from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_files
+from rlp_asr.scoring import score_pairs
+from rlp_asr.transcribe import Recogniser, SherpaOnnxRecogniser, collect_audio_items, transcribe_items
+
+MMS_MODEL = "mms-1b-all-kyu"
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def write_jsonl(rows: list[dict], destination: str) -> None:
+    text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    if destination == "-":
+        sys.stdout.write(text)
+        return
+    Path(destination).write_text(text, encoding="utf-8")
+
+
+def run_fetch_model(arguments: argparse.Namespace) -> int:
+    model, _ = fetch_model(MODELS[arguments.model], arguments.cache)
+    print(f"{arguments.model}: {model.parent}")
+    return 0
+
+
+def create_recogniser(name: str, cache: Path, threads: int) -> Recogniser:
+    if name == MMS_MODEL:
+        from rlp_asr.mms import MmsRecogniser
+
+        print("MMS weights are CC-BY-NC 4.0: internal evaluation only.", file=sys.stderr)
+        return MmsRecogniser()
+    model, tokens = model_files(MODELS[name], cache)
+    return SherpaOnnxRecogniser(model, tokens, threads)
+
+
+def run_transcribe(arguments: argparse.Namespace) -> int:
+    items = collect_audio_items(arguments.inputs)
+    if not items:
+        print("no audio found", file=sys.stderr)
+        return 1
+    recogniser = create_recogniser(arguments.model, arguments.cache, arguments.threads)
+    results, refused = transcribe_items(items, recogniser)
+    write_jsonl(results, arguments.output)
+    print(f"transcribed {len(results)}, refused {len(refused)}", file=sys.stderr)
+    return 1 if refused else 0
+
+
+def run_score(arguments: argparse.Namespace) -> int:
+    hypotheses = {row["audio"]: row["hypothesis"] for row in read_jsonl(arguments.hypotheses)}
+    references = {row.get("audio") or row["file_name"]: row["text"] for row in read_jsonl(arguments.references)}
+    missing = sorted(set(references) - set(hypotheses))
+    if missing:
+        print(f"no hypothesis for {len(missing)} reference(s): {', '.join(missing)}", file=sys.stderr)
+        return 1
+
+    result = score_pairs(
+        ((audio, text, hypotheses[audio]) for audio, text in references.items()),
+        strip_punctuation=not arguments.keep_punctuation,
+    )
+    for clip in result.clips:
+        print(f"{clip.audio}\tCER {clip.character_error_rate:.2%}\tWER {clip.word_error_rate:.2%}")
+    print(f"overall ({len(result.clips)} clips)\tCER {result.character_error_rate:.2%}\tWER {result.word_error_rate:.2%}")
+    if arguments.output:
+        summary = {
+            "overall": {"character_error_rate": result.character_error_rate, "word_error_rate": result.word_error_rate},
+            "clips": [
+                {"audio": clip.audio, "character_error_rate": clip.character_error_rate, "word_error_rate": clip.word_error_rate,
+                 "character_edits": clip.character_edits, "character_count": clip.character_count,
+                 "word_edits": clip.word_edits, "word_count": clip.word_count}
+                for clip in result.clips
+            ],
+        }
+        arguments.output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
+def run_import_export(arguments: argparse.Namespace) -> int:
+    report = import_export(arguments.export, arguments.out)
+    print(f"kept {report.kept} recording(s)")
+    for reason, count in sorted(report.excluded.items()):
+        print(f"excluded {count}: {reason}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="rlp-asr", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    fetch = commands.add_parser("fetch-model", help="download a model into the cache")
+    fetch.add_argument("model", choices=sorted(MODELS))
+    fetch.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+    fetch.set_defaults(run=run_fetch_model)
+
+    transcribe = commands.add_parser("transcribe", help="transcribe audio files, directories or a manifest.jsonl")
+    transcribe.add_argument("inputs", nargs="+", type=Path)
+    transcribe.add_argument("--model", choices=[*sorted(MODELS), MMS_MODEL], default="omnilingual-300m-int8")
+    transcribe.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+    transcribe.add_argument("--threads", type=int, default=4)
+    transcribe.add_argument("--output", "-o", default="-", help="JSONL of {audio, hypothesis}; - for stdout")
+    transcribe.set_defaults(run=run_transcribe)
+
+    score = commands.add_parser("score", help="character and word error rates")
+    score.add_argument("hypotheses", type=Path, help="JSONL of {audio, hypothesis}")
+    score.add_argument("references", type=Path, help="JSONL of {audio or file_name, text}")
+    score.add_argument("--keep-punctuation", action="store_true", help="score punctuation as characters")
+    score.add_argument("--output", type=Path, help="write per-clip and overall scores as JSON")
+    score.set_defaults(run=run_score)
+
+    importer = commands.add_parser("import-export", help="convert an rlp-app export zip into a training dataset")
+    importer.add_argument("export", type=Path)
+    importer.add_argument("out", type=Path)
+    importer.set_defaults(run=run_import_export)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = build_parser().parse_args(argv)
+    try:
+        return arguments.run(arguments)
+    except (FileNotFoundError, FileExistsError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1

@@ -1,0 +1,46 @@
+[project]
+name = "rlp-asr"
+version = "0.1.0"
+description = "Speech recognition baseline and dataset tools for the Refugee Language Project"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "sherpa-onnx>=1.12.17",
+    "soundfile>=0.12",
+    "soxr>=0.4",
+]
+
+[project.optional-dependencies]
+# Meta MMS weights are CC-BY-NC 4.0: evaluation only, never a required dependency.
+mms = [
+    "torch>=2.4",
+    "transformers>=4.45",
+]
+
+[project.scripts]
+rlp-asr = "rlp_asr.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["rlp_asr"]
+# The MMS backend needs a 4 GB CC-BY-NC model and is exercised by hand, not in CI.
+omit = ["*/rlp_asr/mms.py"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true

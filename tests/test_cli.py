@@ -1,0 +1,102 @@
+import json
+
+from rlp_asr.cli import main
+
+
+def test_score_command_prints_overall_cer(tmp_path, capsys):
+    hypotheses = tmp_path / "h.jsonl"
+    references = tmp_path / "r.jsonl"
+    hypotheses.write_text(json.dumps({"audio": "a.wav", "hypothesis": "abxd"}) + "\n")
+    references.write_text(json.dumps({"file_name": "a.wav", "text": "abcd"}) + "\n")
+    output = tmp_path / "scores.json"
+    assert main(["score", str(hypotheses), str(references), "--output", str(output)]) == 0
+    assert "CER 25.00%" in capsys.readouterr().out
+    assert json.loads(output.read_text())["overall"]["character_error_rate"] == 0.25
+
+
+def test_score_command_fails_when_hypothesis_missing(tmp_path, capsys):
+    hypotheses = tmp_path / "h.jsonl"
+    references = tmp_path / "r.jsonl"
+    hypotheses.write_text("")
+    references.write_text(json.dumps({"audio": "a.wav", "text": "abcd"}) + "\n")
+    assert main(["score", str(hypotheses), str(references)]) == 1
+    assert "a.wav" in capsys.readouterr().err
+
+
+def test_score_command_fails_without_references(tmp_path, capsys):
+    hypotheses = tmp_path / "h.jsonl"
+    references = tmp_path / "r.jsonl"
+    hypotheses.write_text(json.dumps({"audio": "a.wav", "hypothesis": "abcd"}) + "\n")
+    references.write_text("")
+    assert main(["score", str(hypotheses), str(references)]) == 1
+    assert "no references" in capsys.readouterr().err
+
+
+def test_score_command_fails_on_duplicate_reference_keys(tmp_path, capsys):
+    hypotheses = tmp_path / "h.jsonl"
+    references = tmp_path / "r.jsonl"
+    hypotheses.write_text(json.dumps({"audio": "a.wav", "hypothesis": "abcd"}) + "\n")
+    references.write_text(json.dumps({"audio": "a.wav", "text": "abcd"}) + "\n" + json.dumps({"file_name": "a.wav", "text": "x"}) + "\n")
+    assert main(["score", str(hypotheses), str(references)]) == 1
+    error = capsys.readouterr().err
+    assert "duplicate" in error and "a.wav" in error
+
+
+def test_transcribe_command_writes_jsonl(monkeypatch, write_wav, tmp_path):
+    clip = write_wav("clip.wav", 0.5)
+    monkeypatch.setattr("rlp_asr.cli.create_recogniser", lambda name, cache, threads: FakeRecogniser())
+    output = tmp_path / "h.jsonl"
+    assert main(["transcribe", str(clip), "--output", str(output)]) == 0
+    assert json.loads(output.read_text()) == {"audio": str(clip), "hypothesis": "8000"}
+
+
+def test_transcribe_command_fails_when_a_clip_is_refused(monkeypatch, write_wav, capsys):
+    clip = write_wav("long.wav", 40.0)
+    monkeypatch.setattr("rlp_asr.cli.create_recogniser", lambda name, cache, threads: FakeRecogniser())
+    assert main(["transcribe", str(clip)]) == 1
+    assert "split it first" in capsys.readouterr().err
+
+
+def test_transcribe_command_explains_missing_model(write_wav, tmp_path, capsys):
+    clip = write_wav("clip.wav", 0.5)
+    assert main(["transcribe", str(clip), "--cache", str(tmp_path / "empty")]) == 1
+    assert "fetch-model" in capsys.readouterr().err
+
+
+def test_import_export_command_reports_exclusions(tmp_path, capsys):
+    from test_import_export import recording, speaker, write_export
+
+    export = write_export(tmp_path / "e.zip", [recording("r1", "spk-a"), recording("r2", "spk-b")],
+                          [speaker("spk-a"), speaker("spk-b", withdrawn=True)], [])
+    assert main(["import-export", str(export), str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert "kept 1" in out and "excluded 1: consent_withdrawn" in out
+
+
+def test_import_export_command_reports_a_corrupt_zip_in_one_line(tmp_path, capsys):
+    export = tmp_path / "e.zip"
+    export.write_bytes(b"not a zip")
+    assert main(["import-export", str(export), str(tmp_path / "out")]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and error.count("\n") == 1
+    assert not (tmp_path / "out").exists()
+
+
+def test_import_export_command_warns_about_repeated_speaker_rows(tmp_path, capsys):
+    from test_import_export import recording, speaker, write_export
+
+    export = write_export(tmp_path / "e.zip", [recording("r1", "spk-a")], [speaker("spk-a"), speaker("spk-a")], [])
+    assert main(["import-export", str(export), str(tmp_path / "out")]) == 0
+    assert "warning: repeated speaker rows merged: spk-a" in capsys.readouterr().err
+
+
+def test_fetch_model_command_uses_registry(monkeypatch, tmp_path, capsys):
+    calls = []
+    monkeypatch.setattr("rlp_asr.cli.fetch_model", lambda spec, cache: calls.append((spec, cache)) or (cache / "m", cache / "t"))
+    assert main(["fetch-model", "omnilingual-300m-int8", "--cache", str(tmp_path)]) == 0
+    assert calls[0][1] == tmp_path
+
+
+class FakeRecogniser:
+    def transcribe(self, samples):
+        return str(len(samples))

@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 from rlp_asr.export import export
@@ -11,8 +12,9 @@ from rlp_asr.fine_tune import Settings, fine_tune
 from rlp_asr.import_export import import_export
 from rlp_asr.model_check import check_model
 from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_files, model_files
+from rlp_asr.release import Release, release
 from rlp_asr.scoring import ScoreResult, score_pairs
-from rlp_asr.split import dataset_digest, digest_rows, split_dataset
+from rlp_asr.split import dataset_digest, digest_rows, file_sha256, split_dataset
 from rlp_asr.transcribe import (Recogniser, SherpaOnnxRecogniser, collect_audio_items, manifest_items,
                                 transcribe_items)
 
@@ -59,6 +61,14 @@ def model_label(source: str) -> str:
     if source in MODELS or source == MMS_MODEL:
         return source
     return Path(source).resolve().name
+
+
+def model_sha256(source: str) -> str | None:
+    """A model directory's model.int8.onnx SHA-256, which ties a comparison to one export; None for a registry model."""
+    if source in MODELS or source == MMS_MODEL:
+        return None
+    model, _ = model_directory_files(Path(source))
+    return file_sha256(model)
 
 
 def run_transcribe(arguments: argparse.Namespace) -> int:
@@ -141,7 +151,8 @@ def run_compare(arguments: argparse.Namespace) -> int:
     for role, source in (("baseline", arguments.baseline), ("candidate", arguments.candidate)):
         recogniser = load_recogniser(source, arguments.cache, arguments.threads)
         result = score_model(test_split, references, recogniser)
-        scores[role] = {"model": model_label(source), "character_error_rate": result.character_error_rate,
+        scores[role] = {"model": model_label(source), "model_sha256": model_sha256(source),
+                        "character_error_rate": result.character_error_rate,
                         "word_error_rate": result.word_error_rate}
     comparison = {
         "clips": len(references),
@@ -191,6 +202,15 @@ def run_export(arguments: argparse.Namespace) -> int:
     print(f"exported {tokens} tokens to {arguments.out}")
     transcript = check_model(arguments.out, arguments.threads)
     print(f"decoded a generated 1 s tone: {transcript!r}")
+    return 0
+
+
+def run_release(arguments: argparse.Namespace) -> int:
+    details = Release(id=arguments.id, url=arguments.url, licence=arguments.licence, languages=arguments.languages,
+                      approved_by=arguments.approved_by, day=date.today())
+    comparison = json.loads(arguments.comparison.read_text(encoding="utf-8"))
+    entry = release(arguments.export_directory, comparison, arguments.out, details)
+    print(f"wrote the pack entry and model card for {entry['id']} ({entry['size_mb']} MB) to {arguments.out}")
     return 0
 
 
@@ -284,6 +304,22 @@ def build_parser() -> argparse.ArgumentParser:
     exporter.add_argument("--out", type=Path, required=True, help="a new or empty directory for model.int8.onnx and tokens.txt")
     exporter.add_argument("--threads", type=int, default=4, help="threads for the decode check")
     exporter.set_defaults(run=run_export)
+
+    releaser = commands.add_parser("release", help="write an approved export's pack entry and model card; uploads nothing")
+    releaser.add_argument("export_directory", metavar="export", type=Path, help="a directory that `export` wrote")
+    releaser.add_argument("--id", required=True, help="a new model id, never the base's or the stock model's")
+    releaser.add_argument("--url", required=True, help="the base URL the files will be downloaded from, such as "
+                                                       "https://github.com/Antala/rlp-asr/releases/download/<id>")
+    # TODO(community): the licence of fine-tuned weights is the community's decision; there is no default.
+    releaser.add_argument("--licence", required=True, help="an SPDX identifier or the licence's name")
+    releaser.add_argument("--languages", nargs="+", required=True, help="language codes, as the pack lists them")
+    releaser.add_argument("--comparison", type=Path, required=True, help="the comparison.json that `compare` wrote "
+                                                                          "with this export as --candidate")
+    # TODO(community): who approves a release; docs/stewardship.md in rlp-software proposes Antala and the community
+    # guardians.
+    releaser.add_argument("--approved-by", required=True, help="the approver, by role or by a name they agreed to")
+    releaser.add_argument("--out", type=Path, required=True, help="a new or empty directory for the entry and card")
+    releaser.set_defaults(run=run_release)
     return parser
 
 

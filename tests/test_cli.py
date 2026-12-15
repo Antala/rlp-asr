@@ -3,7 +3,7 @@ import json
 import pytest
 
 from rlp_asr.cli import main
-from rlp_asr.split import dataset_digest, digest_rows, split_dataset
+from rlp_asr.split import dataset_digest, digest_rows, file_sha256, split_dataset
 
 
 def test_score_command_prints_overall_cer(tmp_path, capsys):
@@ -175,6 +175,7 @@ def fake_recognisers(monkeypatch, transcripts: dict[str, str]) -> None:
     """Make each model source decode every clip to one fixed transcript."""
     monkeypatch.setattr("rlp_asr.cli.load_recogniser",
                         lambda source, cache, threads: ConstantRecogniser(transcripts[str(source)]))
+    monkeypatch.setattr("rlp_asr.cli.model_sha256", lambda source: None)
 
 
 def test_compare_command_writes_both_models_scores_and_both_digests(monkeypatch, tmp_path, capsys):
@@ -193,8 +194,9 @@ def test_compare_command_writes_both_models_scores_and_both_digests(monkeypatch,
         "clips": len(test_rows),
         "test_split_sha256": digest_rows(dataset, test_rows),
         "dataset_sha256": dataset_digest(dataset),
-        "baseline": {"model": "omnilingual-300m-int8", "character_error_rate": 0.5, "word_error_rate": 1.0},
-        "candidate": {"model": "tuned", "character_error_rate": 0.0, "word_error_rate": 0.0},
+        "baseline": {"model": "omnilingual-300m-int8", "model_sha256": None, "character_error_rate": 0.5,
+                     "word_error_rate": 1.0},
+        "candidate": {"model": "tuned", "model_sha256": None, "character_error_rate": 0.0, "word_error_rate": 0.0},
         "candidate_minus_baseline": {"character_error_rate": -0.5, "word_error_rate": -1.0},
     }
     assert capsys.readouterr().out == (
@@ -252,6 +254,8 @@ def test_compare_command_takes_model_directories(tmp_path):
                  "--output", str(output)]) == 0
     comparison = json.loads(output.read_text())
     assert comparison["baseline"]["model"] == "base" and comparison["candidate"]["model"] == "tuned"
+    assert comparison["baseline"]["model_sha256"] == file_sha256(baseline / "model.int8.onnx")
+    assert comparison["candidate"]["model_sha256"] == file_sha256(candidate / "model.int8.onnx")
     # Each tiny model decodes every clip to one of the two characters of the reference.
     assert comparison["baseline"]["character_error_rate"] == comparison["candidate"]["character_error_rate"] == 0.5
 

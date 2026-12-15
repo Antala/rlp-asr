@@ -11,6 +11,7 @@ from conftest import sine
 from rlp_asr import fine_tune
 from rlp_asr.cli import build_parser, main
 from rlp_asr.fine_tune import TrainingResult, length_batches
+from rlp_asr.scoring import ClipScore, ScoreResult
 from rlp_asr.split import digest_rows, split_dataset
 from test_split import SPEAKERS, write_dataset
 
@@ -39,9 +40,10 @@ def rewrite_rows(train_split: Path, change) -> None:
 def fake_train(monkeypatch):
     calls = []
 
-    def train(base, revision, clips, out, settings):
-        calls.append({"base": base, "clips": clips, "settings": settings})
-        return TrainingResult(device="mps", losses=[9.0, 4.0], seconds=2.0, max_memory_gb=32.0)
+    def train(base, revision, clips, out, settings, held_out=None):
+        calls.append({"base": base, "clips": clips, "settings": settings, "held_out": held_out})
+        score = ScoreResult([ClipScore("0", 1, 10, 1, 2)]) if held_out else None
+        return TrainingResult(device="mps", losses=[9.0, 4.0], seconds=2.0, max_memory_gb=32.0, held_out=score)
 
     monkeypatch.setattr("rlp_asr.fine_tune.train", train)
     return calls
@@ -60,7 +62,7 @@ def test_fine_tune_writes_training_record_without_speakers_or_text(tmp_path, fak
         "clips": len(rows), "hours": sum(row["duration_s"] for row in rows) / 3600,
         "steps": 2, "learning_rate": 1e-5, "batch_seconds": 60.0, "accumulate": 1, "seed": 0,
         "device": "mps", "max_memory_gb": 32.0, "seconds": 2.0, "seconds_per_step": 1.0, "final_loss": 4.0,
-        "base_training": [],
+        "base_training": [], "held_out": None,
     }
     written = (out / "training.json").read_text(encoding="utf-8")
     assert not any(row["speaker"] in written or row["text"] in written for row in rows)
@@ -117,6 +119,7 @@ def test_fine_tune_defaults():
     arguments = build_parser().parse_args(["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5"])
     assert (arguments.lr, arguments.batch_seconds, arguments.accumulate, arguments.device) == (1e-5, 60.0, 1, "auto")
     assert arguments.max_memory_gb is None
+    assert (arguments.eval_every, arguments.eval) == (None, None)
 
 
 def test_fine_tune_passes_the_memory_limit_to_training(tmp_path, fake_train):
@@ -162,7 +165,9 @@ def test_out_of_memory_errors_are_recognised(error, expected):
 
 
 def test_fine_tune_stops_with_one_error_line_and_no_record_when_memory_runs_out(tmp_path, monkeypatch, capsys):
-    def train(base, revision, clips, out, settings):
+    def train(base, revision, clips, out, settings, held_out=None):
+        (out / "tensorboard").mkdir(parents=True)
+        (out / "tensorboard" / "events.out.tfevents.0").write_bytes(b"steps before the failure")
         raise fine_tune.MemoryLimitError(24.0, "mps", 60.0)
 
     monkeypatch.setattr("rlp_asr.fine_tune.train", train)
@@ -322,3 +327,107 @@ def test_fine_tune_pins_a_hub_base_to_its_current_commit(tmp_path, fake_train, f
 
 def test_padded_labels_fill_with_the_index_the_ctc_loss_ignores():
     assert fine_tune.padded_labels([[5], [5, 4, 6]]) == [[5, -100, -100], [5, 4, 6]]
+
+
+def test_fine_tune_scores_the_held_out_split_and_records_its_final_rates(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    test_split = train_split.parent / "test.jsonl"
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out", str(out),
+                 "--steps", "2", "--eval-every", "1", "--eval", str(test_split)]) == 0
+
+    rows = [json.loads(line) for line in test_split.read_text(encoding="utf-8").splitlines()]
+    held_out = fake_train[0]["held_out"]
+    assert fake_train[0]["settings"].eval_every == 1
+    assert held_out.texts == [row["text"] for row in rows] and len(held_out.samples) == len(rows)
+    assert held_out.vocabulary == TINY_VOCABULARY
+    record = json.loads((out / "training.json").read_text(encoding="utf-8"))
+    assert record["held_out"] == {"every": 1, "test_split_sha256": digest_rows(test_split.parent, rows),
+                                  "clips": len(rows), "character_error_rate": 0.1, "word_error_rate": 0.5}
+    assert "eval_every" not in record
+    written = (out / "training.json").read_text(encoding="utf-8")
+    assert not any(row["speaker"] in written or row["text"] in written or row["file_name"] in written for row in rows)
+
+
+@pytest.mark.parametrize("options", [["--eval-every", "5"], ["--eval", "test.jsonl"]])
+def test_fine_tune_needs_eval_every_and_eval_together(options, tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out", str(out),
+                 "--steps", "2", *options]) == 1
+    assert "--eval-every and --eval" in capsys.readouterr().err
+    assert not fake_train and not out.exists()
+
+
+def test_fine_tune_refuses_eval_every_below_one():
+    arguments = ["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5", "--eval", "test.jsonl"]
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([*arguments, "--eval-every", "0"])
+
+
+def test_fine_tune_refuses_a_held_out_clip_with_nothing_to_score(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    test_split = train_split.parent / "test.jsonl"
+    rewrite_rows(test_split, lambda rows: rows[0].update(text=" ؟ "))
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out",
+                 str(tmp_path / "run"), "--steps", "2", "--eval-every", "1", "--eval", str(test_split)]) == 1
+    assert "nothing to score" in capsys.readouterr().err
+    assert not fake_train
+
+
+def test_fine_tune_refuses_a_held_out_clip_too_long_for_the_model(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    test_split = train_split.parent / "test.jsonl"
+    row = json.loads(test_split.read_text(encoding="utf-8").splitlines()[0])
+    soundfile.write(train_split.parent / row["file_name"], sine(40.0), 16000, format="FLAC", subtype="PCM_16")
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out",
+                 str(tmp_path / "run"), "--steps", "2", "--eval-every", "1", "--eval", str(test_split)]) == 1
+    assert row["file_name"] in capsys.readouterr().err
+    assert not fake_train
+
+
+def test_an_interrupted_run_keeps_its_event_files(tmp_path, monkeypatch):
+    def train(base, revision, clips, out, settings, held_out=None):
+        (out / "tensorboard").mkdir(parents=True)
+        (out / "tensorboard" / "events.out.tfevents.0").write_bytes(b"steps before the interrupt")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("rlp_asr.fine_tune.train", train)
+    out = tmp_path / "run"
+    with pytest.raises(KeyboardInterrupt):
+        main(["fine-tune", str(write_train_split(tmp_path / "d")), "--base", str(write_base(tmp_path / "base")),
+              "--out", str(out), "--steps", "1"])
+    assert (out / "tensorboard" / "events.out.tfevents.0").is_file()
+
+
+def test_a_failed_run_leaves_an_empty_output_directory_it_was_given(tmp_path, monkeypatch, capsys):
+    def train(base, revision, clips, out, settings, held_out=None):
+        (out / "tensorboard").mkdir(parents=True)
+        raise fine_tune.MemoryLimitError(24.0, "mps", 60.0)
+
+    monkeypatch.setattr("rlp_asr.fine_tune.train", train)
+    out = tmp_path / "run"
+    out.mkdir()
+    assert main(["fine-tune", str(write_train_split(tmp_path / "d")), "--base", str(write_base(tmp_path / "base")),
+                 "--out", str(out), "--steps", "1"]) == 1
+    assert out.is_dir() and not any(out.iterdir())
+
+
+@pytest.mark.parametrize(("ids", "text"), [
+    ([0, 5, 5, 0, 5, 4, 4, 6, 1, 1], "ꤊꤊ ꤋ"),
+    ([0, 0, 1], ""),
+    ([5, 2, 3, 6], "ꤊꤋ"),
+])
+def test_ctc_text_collapses_repeats_and_drops_blank_and_special_tokens(ids, text):
+    tokens = {index: token for token, index in TINY_VOCABULARY.items()}
+    assert fine_tune.ctc_text(ids, tokens) == text
+
+
+def test_fine_tune_refuses_an_empty_held_out_split(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    test_split = train_split.parent / "test.jsonl"
+    test_split.write_text("", encoding="utf-8")
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out",
+                 str(tmp_path / "run"), "--steps", "2", "--eval-every", "1", "--eval", str(test_split)]) == 1
+    assert "no clips" in capsys.readouterr().err
+    assert not fake_train

@@ -22,7 +22,7 @@ The commands name that dataset `datasets/fleurs-mya`; use your own dataset's fol
 
 ## Before you start
 
-Install the training extra once. It adds PyTorch, transformers and ONNX Runtime, about 810 MB:
+Install the training extra once. It adds PyTorch, transformers, ONNX Runtime and TensorBoard, about 870 MB:
 
 ```sh
 uv sync --extra train
@@ -34,7 +34,7 @@ Keep what training makes in the `rlp-asr` folder's `datasets/`, `runs/`, `export
 
 ```text
 datasets/fleurs-mya/          the dataset, with train.jsonl and test.jsonl
-runs/fleurs-mya-300/          a fine-tune run: the full-precision checkpoint
+runs/fleurs-mya-300/          a fine-tune run: the full-precision checkpoint and its TensorBoard logs
 exports/fleurs-mya-300/       the int8 model phones run
 release/fleurs-mya-test-2026-12/   the pack entry and model card
 ```
@@ -72,19 +72,22 @@ The character error rate (CER) is roughly the share of characters wrong; lower i
 
 ```sh
 uv run rlp-asr fine-tune datasets/fleurs-mya/train.jsonl --base hf-audio/omniasr-ctc-300m-v2 \
-  --out runs/fleurs-mya-300 --steps 300 --batch-seconds 40 --max-memory-gb 24
+  --out runs/fleurs-mya-300 --steps 300 --batch-seconds 40 --max-memory-gb 24 \
+  --eval-every 25 --eval datasets/fleurs-mya/test.jsonl
 ```
 
 ```text
+held out at step 0	CER 11.41%	WER 79.83%	6.5 s
 step 1/300	loss 1.4326	0.8 s
-step 2/300	loss 1.0164	1.5 s
-step 3/300	loss 1.4810	2.0 s
+step 2/300	loss 1.0164	1.3 s
+step 3/300	loss 1.4810	1.8 s
 …
-step 150/300	loss 0.7956	99.4 s
+step 25/300	loss 1.3288	16.3 s
+held out at step 25	CER 13.82%	WER 85.14%	6.5 s
 …
-step 299/300	loss 0.6550	198.6 s
-step 300/300	loss 0.6547	199.2 s
-trained 300 step(s) on mps in 199.2 s, final loss 0.6547
+step 300/300	loss 0.6547	282.9 s
+held out at step 300	CER 14.48%	WER 87.26%	7.9 s
+trained 300 step(s) on mps in 290.7 s, final loss 0.6547
 ```
 
 The model's loading messages are left out.
@@ -94,8 +97,36 @@ The model's loading messages are left out.
 - `--max-memory-gb` caps the memory training may use. The default is half of what the computer's graphics memory allows, at most 32 GB. If a batch needs more, the command stops with one `error:` line and writes nothing; use a smaller `--batch-seconds`.
 - The command refuses, before training, any transcript with a character the model cannot write, and lists the characters. The Kayah Li digits, plophu (U+A92B), cwi (U+A92E) and shya (U+A92F) are among them.
   TODO(community): whether transcripts avoid those characters or the vocabulary is extended, which is a larger change.
-- It prints only step, loss and time. The loss jumps from batch to batch; look at its trend.
-- `runs/fleurs-mya-300` holds the checkpoint, `training.json` (what was trained, on which split, and how) and `speakers.txt` (who it was trained on). Treat the whole run like the dataset.
+- `--eval-every 25 --eval datasets/fleurs-mya/test.jsonl` scores the held-out set before training, every 25 steps and at the end, as `compare` scores it. Give both or neither. It costs time: here 6.5–8.4 s a score, which made the run about 45% longer. Score less often, say every 50 or 100 steps, on a long run.
+- The loss jumps from batch to batch; look at its trend.
+- `runs/fleurs-mya-300` holds the checkpoint, `training.json` (what was trained, on which split, and how, and with `--eval` the last held-out CER and WER), `speakers.txt` (who it was trained on) and `tensorboard/`. Treat the whole run like the dataset.
+
+### Watch it in TensorBoard
+
+While a run trains, or after, open its logs in a second terminal in the `rlp-asr` folder:
+
+```sh
+uv run tensorboard --logdir runs
+```
+
+Then open http://localhost:6006 in a browser. TensorBoard serves only to this computer and uploads nothing; the page loads its fonts from Google. It shows every run under `runs/`, so runs can be compared on one chart. Stop it with Ctrl-C.
+
+The logs hold numbers only, never a transcript or a speaker id:
+
+- `train/loss`: the loss of each step. It falls as the model fits the training clips, and says nothing about clips it has not heard.
+- `train/learning_rate` and `train/seconds_per_step`.
+- `memory/allocated_gb` and `memory/driver_gb` on MPS or CUDA: what the weights and optimiser hold, and what the device has taken in all, which is what `--max-memory-gb` caps.
+- `held_out/character_error_rate` and `held_out/word_error_rate`, with `--eval`: how the model does on the held-out speakers. This is the curve to watch. Step 0 is the base model. A falling curve means training is helping; one that rises above step 0 means the run is making the model worse, and one that falls and then rises again means it has started to learn the training clips by heart, so train again with `--steps` at its lowest point. A run saves only its last step.
+
+The FLEURS run's held-out CER:
+
+| Step | 0 | 25 | 50 | 75 | 100 | 125 | 150 | 175 | 200 | 225 | 250 | 275 | 300 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| CER % | 11.41 | 13.82 | 14.06 | 14.20 | 14.04 | 14.03 | 14.45 | 14.20 | 14.22 | 14.88 | 14.48 | 14.30 | 14.48 |
+
+The model was at its best before training. Within 25 steps the CER had risen by 2.4 points, and it stayed there while the loss kept falling (mean 1.13 over the first 25 steps, 0.75 over the last 25). This run should have been stopped at step 25 and tried again with other settings, such as a lower `--lr`.
+
+The held-out score is a guide while training. Scoring the exported model with `compare`, as in step 5, is what a release is judged on.
 
 ## 4. Export and check
 
@@ -133,7 +164,7 @@ baseline stock-v2 (97 clips)	CER 11.52%	WER 80.25%
 candidate fleurs-mya-300 (97 clips)	CER 14.48%	WER 88.00%
 ```
 
-**This fine-tune is worse than the model it started from**, and so was a 100-step run (CER 14.18%). The full-precision checkpoint was worse too, on 20 of the clips (13.42% against 11.15%), so the loss came from training, not from export. A test like this one would not be approved. Try other settings, compare again, and release only a model that does better than the current one on the held-out speakers.
+**This fine-tune is worse than the model it started from**, as its TensorBoard curve showed from step 25, and so was a 100-step run (CER 14.18%). The full-precision checkpoint was worse too, on 20 of the clips (13.42% against 11.15%), so the loss came from training, not from export. A test like this one would not be approved. Try other settings, compare again, and release only a model that does better than the current one on the held-out speakers.
 
 `comparison.json` records both models' rates, the difference and which test split they were measured on. A release needs it, so keep it with the export.
 
@@ -251,6 +282,7 @@ Measured on the M4 Max for the FLEURS test above:
 | `compare`, 97 clips (0.37 h), two models on the CPU | 2 min 4 s | 2.6 GB |
 | `fine-tune`, 300 steps of 40 s batches (1.42 h of audio, 2.3 passes), MPS | 3 min 19 s training, 3 min 25 s in all | 20.3 GB, capped at 24 GB |
 | `fine-tune`, 100 steps, as above | 67 s training | |
+| `fine-tune`, 300 steps with `--eval-every 25` (13 scores of 97 clips) | 4 min 51 s training, 7.1 s a score | 20.3 GB |
 | `export` | 12 s | 5.7 GB |
 | `check-model` | 0.5 s | |
 | `release`, `trained-on` | under 1 s | |

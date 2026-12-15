@@ -25,6 +25,7 @@ rlp-asr = "rlp_asr.cli:main"
 
 [dependency-groups]
 dev = [
+    "onnx>=1.23",
     "pytest>=8",
     "pytest-cov>=5",
 ]

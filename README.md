@@ -239,7 +239,7 @@ wrote the pack entry and model card for karenni-ctc-2026-12 (350 MB) to release/
 ```
 
 - `--approved-by`, `--licence` and `--comparison` have no defaults, and a blank approver or licence is refused.
-  TODO(community): who approves a release. `docs/stewardship.md` in rlp-software proposes Antala and the community guardians.
+  TODO(community): who approves a release. The proposal is Antala and the community guardians.
   TODO(community): the licence of fine-tuned weights, and whether they may be published at all.
 - The comparison must be the `comparison.json` that `compare` wrote with this export as `--candidate`: the SHA-256 it recorded for the candidate's `model.int8.onnx` must match the export's.
 - `--id` must be new: the app installs a model into a directory named by its id and checks only that the files are there, so the base's id or the stock pack model's id (`omnilingual-300m-int8`) is refused. It must be lower-case letters, digits, `.`, `_` or `-`.

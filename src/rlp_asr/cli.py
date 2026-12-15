@@ -366,8 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
     releaser.add_argument("--languages", nargs="+", required=True, help="language codes, as the pack lists them")
     releaser.add_argument("--comparison", type=Path, required=True, help="the comparison.json that `compare` wrote "
                                                                           "with this export as --candidate")
-    # TODO(community): who approves a release; docs/stewardship.md in rlp-software proposes Antala and the community
-    # guardians.
+    # TODO(community): who approves a release; the proposal is Antala and the community guardians.
     releaser.add_argument("--approved-by", required=True, help="the approver, by role or by a name they agreed to")
     releaser.add_argument("--out", type=Path, required=True, help="a new or empty directory for the entry and card")
     releaser.set_defaults(run=run_release)

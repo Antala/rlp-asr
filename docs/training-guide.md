@@ -201,7 +201,7 @@ candidate fleurs-mya-300 (97 clips)	CER 11.49%	WER 79.72%
 
 Show the approver `comparison.json`. `release` does not judge the scores; the approver does.
 
-TODO(community): who approves a release. `docs/stewardship.md` in rlp-software proposes Antala and the community guardians.
+TODO(community): who approves a release. The proposal is Antala and the community guardians.
 TODO(community): the licence of the fine-tuned weights, and whether they may be published at all. The base is Apache-2.0, but the weights are learned from community voices.
 
 The test, with "test run" as the approver, the base's licence, and a tag that does not exist:

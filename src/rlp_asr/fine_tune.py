@@ -25,6 +25,8 @@ SPEAKERS_FILE = "speakers.txt"
 SEED = 0
 # The convolutional front end needs 400 samples, 25 ms, to produce a single frame.
 MIN_CLIP_SAMPLES = 400
+# The most a default run takes, so the rest of the computer stays usable.
+DEFAULT_MAX_MEMORY_GB = 32.0
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class Settings:
     batch_seconds: float
     accumulate: int
     device: str
+    max_memory_gb: float | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,47 @@ class TrainingResult:
     device: str
     losses: list[float]
     seconds: float
+    max_memory_gb: float | None
+
+
+class MemoryLimitError(ValueError):
+    def __init__(self, limit_gb: float, device: str, batch_seconds: float):
+        super().__init__(f"training needed more than the {limit_gb:g} GB that --max-memory-gb allows on {device}; "
+                         f"try a smaller --batch-seconds than {batch_seconds:g}")
+
+
+def memory_limit_gb(requested: float | None, device_bytes: float) -> float:
+    """The memory training may use, in GB: the request, or half the device's memory up to the default."""
+    device_gb = device_bytes / 1e9
+    if requested is None:
+        return min(DEFAULT_MAX_MEMORY_GB, round(device_gb / 2, 1))
+    if requested > device_gb:
+        raise ValueError(f"--max-memory-gb {requested:g} is more than the {device_gb:.1f} GB the device can use")
+    return requested
+
+
+def memory_fraction(limit_gb: float, device_bytes: float) -> float:
+    return limit_gb * 1e9 / device_bytes
+
+
+def is_out_of_memory(error: BaseException) -> bool:
+    return "out of memory" in str(error)
+
+
+def limit_memory(torch, device: str, requested: float | None) -> float | None:
+    """Cap the memory training may use on MPS or CUDA, returning the cap in GB; a CPU has no cap to set."""
+    if device == "mps":
+        # PyTorch takes the MPS fraction of Metal's recommended working set, not of physical memory.
+        device_bytes = torch.mps.recommended_max_memory()
+        limit = memory_limit_gb(requested, device_bytes)
+        torch.mps.set_per_process_memory_fraction(memory_fraction(limit, device_bytes))
+        return limit
+    if device.startswith("cuda"):
+        device_bytes = torch.cuda.get_device_properties(device).total_memory
+        limit = memory_limit_gb(requested, device_bytes)
+        torch.cuda.set_per_process_memory_fraction(memory_fraction(limit, device_bytes), device)
+        return limit
+    return None
 
 
 def import_train_extra(name: str):
@@ -154,6 +198,19 @@ def train(base: str, revision: str | None, clips: list[Clip], out: Path, setting
     transformers = import_train_extra("transformers")
 
     device = choose_device(torch, settings.device)
+    limit = limit_memory(torch, device, settings.max_memory_gb)
+    try:
+        losses, seconds = train_on_device(torch, transformers, base, revision, clips, out, settings, device)
+    except RuntimeError as error:
+        if limit is None or not is_out_of_memory(error):
+            raise
+        raise MemoryLimitError(limit, device, settings.batch_seconds) from None
+    return TrainingResult(device=device, losses=losses, seconds=seconds, max_memory_gb=limit)
+
+
+def train_on_device(torch, transformers, base: str, revision: str | None, clips: list[Clip], out: Path,
+                    settings: Settings, device: str) -> tuple[list[float], float]:
+    """Train on the chosen device and save the checkpoint, returning each step's loss and the seconds taken."""
     torch.manual_seed(SEED)
     model = transformers.OmniASRForCTC.from_pretrained(base, revision=revision).to(device)
     # Zero the loss of a clip whose text needs more frames than its audio has, as its infinite loss would make every weight NaN.
@@ -166,23 +223,34 @@ def train(base: str, revision: str | None, clips: list[Clip], out: Path, setting
     losses = []
     start = time.perf_counter()
     for step in range(1, settings.steps + 1):
-        step_loss = 0.0
-        for _ in range(settings.accumulate):
-            batch = [clips[index] for index in next(batches)]
-            inputs = features([clip.samples for clip in batch], sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
-            labels = torch.tensor(padded_labels([clip.labels for clip in batch]))
-            loss = model(input_values=inputs["input_values"].to(device), padding_mask=inputs["padding_mask"].to(device),
-                         labels=labels.to(device)).loss / settings.accumulate
-            loss.backward()
-            step_loss += loss.item()
-        optimiser.step()
-        optimiser.zero_grad(set_to_none=True)
+        step_loss = train_step(torch, model, features, optimiser, clips, batches, device, settings.accumulate)
+        if device == "mps":
+            # Free the blocks cached for this batch's shapes: MPS reuses few of them for the next batch's, so the
+            # cache otherwise grows by gigabytes a step until it exhausts memory.
+            torch.mps.empty_cache()
         losses.append(step_loss)
         print(f"step {step}/{settings.steps}\tloss {step_loss:.4f}\t{time.perf_counter() - start:.1f} s")
     seconds = time.perf_counter() - start
 
     model.save_pretrained(out)
-    return TrainingResult(device=device, losses=losses, seconds=seconds)
+    return losses, seconds
+
+
+def train_step(torch, model, features, optimiser, clips: list[Clip], batches: Iterator[list[int]], device: str,
+               accumulate: int) -> float:
+    """One optimiser step over `accumulate` batches, returning its loss."""
+    step_loss = 0.0
+    for _ in range(accumulate):
+        batch = [clips[index] for index in next(batches)]
+        inputs = features([clip.samples for clip in batch], sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
+        labels = torch.tensor(padded_labels([clip.labels for clip in batch]))
+        loss = model(input_values=inputs["input_values"].to(device), padding_mask=inputs["padding_mask"].to(device),
+                     labels=labels.to(device)).loss / accumulate
+        loss.backward()
+        step_loss += loss.item()
+    optimiser.step()
+    optimiser.zero_grad(set_to_none=True)
+    return step_loss
 
 
 def base_training(base: str) -> list[str]:
@@ -237,8 +305,8 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
     digest = digest_rows(dataset, rows)
     lineage = base_training(base) if revision is None else []
 
-    out.mkdir(parents=True, exist_ok=True)
     result = train(base, revision, clips, out, settings)
+    out.mkdir(parents=True, exist_ok=True)
     (out / VOCABULARY_FILE).write_text(json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")
     record = {
         "base": Path(base).resolve().name if revision is None else base,
@@ -246,9 +314,10 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
         "train_split_sha256": digest,
         "clips": len(clips),
         "hours": sum(row["duration_s"] for row in rows) / 3600,
-        **{key: value for key, value in asdict(settings).items() if key != "device"},
+        **{key: value for key, value in asdict(settings).items() if key not in ("device", "max_memory_gb")},
         "seed": SEED,
         "device": result.device,
+        "max_memory_gb": result.max_memory_gb,
         "seconds": result.seconds,
         "seconds_per_step": result.seconds / settings.steps,
         "final_loss": result.losses[-1],

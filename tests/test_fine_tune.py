@@ -41,7 +41,7 @@ def fake_train(monkeypatch):
 
     def train(base, revision, clips, out, settings):
         calls.append({"base": base, "clips": clips, "settings": settings})
-        return TrainingResult(device="cpu", losses=[9.0, 4.0], seconds=2.0)
+        return TrainingResult(device="mps", losses=[9.0, 4.0], seconds=2.0, max_memory_gb=32.0)
 
     monkeypatch.setattr("rlp_asr.fine_tune.train", train)
     return calls
@@ -59,7 +59,8 @@ def test_fine_tune_writes_training_record_without_speakers_or_text(tmp_path, fak
         "base": "base", "base_revision": None, "train_split_sha256": digest_rows(train_split.parent, rows),
         "clips": len(rows), "hours": sum(row["duration_s"] for row in rows) / 3600,
         "steps": 2, "learning_rate": 1e-5, "batch_seconds": 60.0, "accumulate": 1, "seed": 0,
-        "device": "cpu", "seconds": 2.0, "seconds_per_step": 1.0, "final_loss": 4.0, "base_training": [],
+        "device": "mps", "max_memory_gb": 32.0, "seconds": 2.0, "seconds_per_step": 1.0, "final_loss": 4.0,
+        "base_training": [],
     }
     written = (out / "training.json").read_text(encoding="utf-8")
     assert not any(row["speaker"] in written or row["text"] in written for row in rows)
@@ -115,6 +116,65 @@ def test_fine_tune_requires_steps(capsys):
 def test_fine_tune_defaults():
     arguments = build_parser().parse_args(["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5"])
     assert (arguments.lr, arguments.batch_seconds, arguments.accumulate, arguments.device) == (1e-5, 60.0, 1, "auto")
+    assert arguments.max_memory_gb is None
+
+
+def test_fine_tune_passes_the_memory_limit_to_training(tmp_path, fake_train):
+    train_split = write_train_split(tmp_path / "d")
+    base = write_base(tmp_path / "base")
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(tmp_path / "run"), "--steps", "1",
+                 "--max-memory-gb", "24"]) == 0
+    assert fake_train[0]["settings"].max_memory_gb == 24.0
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "lots"])
+def test_fine_tune_refuses_a_memory_limit_that_is_not_positive(value):
+    arguments = ["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5"]
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([*arguments, "--max-memory-gb", value])
+
+
+@pytest.mark.parametrize(("requested", "device_bytes", "limit"), [
+    (None, 107.52 * 2**30, 32.0),
+    (None, 16e9, 8.0),
+    (24.0, 107.52 * 2**30, 24.0),
+])
+def test_memory_limit_defaults_to_half_the_device_at_most_32_gb(requested, device_bytes, limit):
+    assert fine_tune.memory_limit_gb(requested, device_bytes) == limit
+
+
+def test_memory_limit_refuses_more_than_the_device_has():
+    with pytest.raises(ValueError, match="--max-memory-gb 200"):
+        fine_tune.memory_limit_gb(200.0, 100e9)
+
+
+def test_memory_fraction_is_the_limit_over_the_device_memory():
+    assert fine_tune.memory_fraction(24.0, 96e9) == 0.25
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    (RuntimeError("MPS backend out of memory (MPS allocated: 21.05 GiB)"), True),
+    (RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB"), True),
+    (RuntimeError("expected a tensor"), False),
+])
+def test_out_of_memory_errors_are_recognised(error, expected):
+    assert fine_tune.is_out_of_memory(error) is expected
+
+
+def test_fine_tune_stops_with_one_error_line_and_no_record_when_memory_runs_out(tmp_path, monkeypatch, capsys):
+    def train(base, revision, clips, out, settings):
+        raise fine_tune.MemoryLimitError(24.0, "mps", 60.0)
+
+    monkeypatch.setattr("rlp_asr.fine_tune.train", train)
+    train_split = write_train_split(tmp_path / "d")
+    base = write_base(tmp_path / "base")
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(out), "--steps", "1"]) == 1
+
+    error = capsys.readouterr().err
+    assert error.count("\n") == 1 and error.startswith("error: ")
+    assert "--max-memory-gb" in error and "--batch-seconds" in error
+    assert not out.exists()
 
 
 def test_length_batches_group_similar_lengths_within_the_budget():

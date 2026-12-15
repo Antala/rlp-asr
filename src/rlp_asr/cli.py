@@ -191,7 +191,8 @@ def run_split(arguments: argparse.Namespace) -> int:
 
 def run_fine_tune(arguments: argparse.Namespace) -> int:
     settings = Settings(steps=arguments.steps, learning_rate=arguments.lr, batch_seconds=arguments.batch_seconds,
-                        accumulate=arguments.accumulate, device=arguments.device)
+                        accumulate=arguments.accumulate, device=arguments.device,
+                        max_memory_gb=arguments.max_memory_gb)
     record = fine_tune(arguments.train_split, arguments.base, arguments.out, settings)
     print(f"trained {record['steps']} step(s) on {record['device']} in {record['seconds']:.1f} s, "
           f"final loss {record['final_loss']:.4f}")
@@ -237,6 +238,17 @@ def fraction(text: str) -> float:
     except ValueError:
         raise argparse.ArgumentTypeError(message) from None
     if not 0 < value < 1:
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
+def gigabytes(text: str) -> float:
+    message = f"{text!r} is not a positive number of GB"
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(message) from None
+    if not value > 0:
         raise argparse.ArgumentTypeError(message)
     return value
 
@@ -313,6 +325,8 @@ def build_parser() -> argparse.ArgumentParser:
     tuner.add_argument("--batch-seconds", type=float, default=60.0, help="padded audio per batch, in seconds")
     tuner.add_argument("--accumulate", type=count, default=1, help="batches per optimiser step")
     tuner.add_argument("--device", choices=["auto", "mps", "cuda", "cpu"], default="auto")
+    tuner.add_argument("--max-memory-gb", type=gigabytes, help="the most memory training may use on mps or cuda, in GB; "
+                                                               "default half the device's, at most 32; not enforced on cpu")
     tuner.set_defaults(run=run_fine_tune)
 
     exporter = commands.add_parser("export", help="export a fine-tune run to the int8 ONNX model the app loads (train extra)")

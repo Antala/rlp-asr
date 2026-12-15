@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import random
+import shutil
 import time
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
@@ -16,17 +17,20 @@ import numpy as np
 
 from rlp_asr.audio import (TARGET_SAMPLE_RATE, ClipTooLongError, check_clip_length, duration_seconds,
                            load_audio)
-from rlp_asr.scoring import normalise
+from rlp_asr.scoring import ScoreResult, normalise, score_pairs
 from rlp_asr.split import digest_rows
 
 VOCABULARY_FILE = "vocab.json"
 TRAINING_FILE = "training.json"
 SPEAKERS_FILE = "speakers.txt"
+TENSORBOARD_DIRECTORY = "tensorboard"
 SEED = 0
 # The convolutional front end needs 400 samples, 25 ms, to produce a single frame.
 MIN_CLIP_SAMPLES = 400
 # The most a default run takes, so the rest of the computer stays usable.
 DEFAULT_MAX_MEMORY_GB = 32.0
+# The Omnilingual vocabulary's blank, padding, end and unknown tokens, none of which is text.
+SPECIAL_TOKENS = frozenset({"<s>", "<pad>", "</s>", "<unk>"})
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class Settings:
     accumulate: int
     device: str
     max_memory_gb: float | None = None
+    eval_every: int | None = None
 
 
 @dataclass(frozen=True)
@@ -46,11 +51,20 @@ class Clip:
 
 
 @dataclass(frozen=True)
+class HeldOut:
+    """Clips scored during training, with their reference texts and the vocabulary to decode with."""
+    samples: list[np.ndarray]
+    texts: list[str]
+    vocabulary: dict[str, int]
+
+
+@dataclass(frozen=True)
 class TrainingResult:
     device: str
     losses: list[float]
     seconds: float
     max_memory_gb: float | None
+    held_out: ScoreResult | None = None
 
 
 class MemoryLimitError(ValueError):
@@ -182,6 +196,12 @@ def padded_labels(labels: list[list[int]]) -> list[list[int]]:
     return [clip_labels + [-100] * (longest - len(clip_labels)) for clip_labels in labels]
 
 
+def ctc_text(ids: list[int], tokens: dict[int, str]) -> str:
+    """Greedy CTC output as text: repeated tokens collapse to one, then blank and the other special tokens drop."""
+    collapsed = [token for position, token in enumerate(ids) if position == 0 or token != ids[position - 1]]
+    return "".join(tokens[token] for token in collapsed if tokens[token] not in SPECIAL_TOKENS)
+
+
 def choose_device(torch, requested: str) -> str:
     if requested != "auto":
         return requested
@@ -192,25 +212,38 @@ def choose_device(torch, requested: str) -> str:
     return "cpu"
 
 
-def train(base: str, revision: str | None, clips: list[Clip], out: Path, settings: Settings) -> TrainingResult:
-    """Fine-tune every weight of the base with AdamW, and save the checkpoint into `out`."""
+def train(base: str, revision: str | None, clips: list[Clip], out: Path, settings: Settings,
+          held_out: HeldOut | None = None) -> TrainingResult:
+    """Fine-tune every weight of the base with AdamW, and save the checkpoint into `out`.
+
+    Logs each step, and the held-out scores every `settings.eval_every` steps, to TensorBoard in `out/tensorboard`.
+    """
     torch = import_train_extra("torch")
     transformers = import_train_extra("transformers")
+    tensorboard = import_train_extra("torch.utils.tensorboard")
 
     device = choose_device(torch, settings.device)
     limit = limit_memory(torch, device, settings.max_memory_gb)
+    writer = tensorboard.SummaryWriter(out / TENSORBOARD_DIRECTORY)
     try:
-        losses, seconds = train_on_device(torch, transformers, base, revision, clips, out, settings, device)
+        losses, seconds, score = train_on_device(torch, transformers, writer, base, revision, clips, out, settings,
+                                                 device, held_out)
     except RuntimeError as error:
         if limit is None or not is_out_of_memory(error):
             raise
         raise MemoryLimitError(limit, device, settings.batch_seconds) from None
-    return TrainingResult(device=device, losses=losses, seconds=seconds, max_memory_gb=limit)
+    finally:
+        writer.close()
+    return TrainingResult(device=device, losses=losses, seconds=seconds, max_memory_gb=limit, held_out=score)
 
 
-def train_on_device(torch, transformers, base: str, revision: str | None, clips: list[Clip], out: Path,
-                    settings: Settings, device: str) -> tuple[list[float], float]:
-    """Train on the chosen device and save the checkpoint, returning each step's loss and the seconds taken."""
+def train_on_device(torch, transformers, writer, base: str, revision: str | None, clips: list[Clip], out: Path,
+                    settings: Settings, device: str,
+                    held_out: HeldOut | None) -> tuple[list[float], float, ScoreResult | None]:
+    """Train on the chosen device and save the checkpoint.
+
+    Returns each step's loss, the seconds taken, and the last held-out score, if any.
+    """
     torch.manual_seed(SEED)
     model = transformers.OmniASRForCTC.from_pretrained(base, revision=revision).to(device)
     # Zero the loss of a clip whose text needs more frames than its audio has, as its infinite loss would make every weight NaN.
@@ -220,20 +253,73 @@ def train_on_device(torch, transformers, base: str, revision: str | None, clips:
     optimiser = torch.optim.AdamW(model.parameters(), lr=settings.learning_rate)
     batches = epochs(length_batches([duration_seconds(clip.samples) for clip in clips], settings.batch_seconds), SEED)
 
+    score = None
+    if held_out is not None:
+        score = evaluate_and_log(torch, model, features, writer, held_out, settings.batch_seconds, device, step=0)
     losses = []
     start = time.perf_counter()
     for step in range(1, settings.steps + 1):
+        step_start = time.perf_counter()
         step_loss = train_step(torch, model, features, optimiser, clips, batches, device, settings.accumulate)
+        log_step(torch, writer, device, step, step_loss, optimiser.param_groups[0]["lr"],
+                 time.perf_counter() - step_start)
         if device == "mps":
             # Free the blocks cached for this batch's shapes: MPS reuses few of them for the next batch's, so the
             # cache otherwise grows by gigabytes a step until it exhausts memory.
             torch.mps.empty_cache()
         losses.append(step_loss)
         print(f"step {step}/{settings.steps}\tloss {step_loss:.4f}\t{time.perf_counter() - start:.1f} s")
+        if held_out is not None and (step % settings.eval_every == 0 or step == settings.steps):
+            score = evaluate_and_log(torch, model, features, writer, held_out, settings.batch_seconds, device, step)
     seconds = time.perf_counter() - start
 
     model.save_pretrained(out)
-    return losses, seconds
+    return losses, seconds, score
+
+
+def log_step(torch, writer, device: str, step: int, loss: float, learning_rate: float, seconds: float) -> None:
+    """Log a step's loss, learning rate and time, and on MPS or CUDA the memory it left allocated and held."""
+    writer.add_scalar("train/loss", loss, step)
+    writer.add_scalar("train/learning_rate", learning_rate, step)
+    writer.add_scalar("train/seconds_per_step", seconds, step)
+    if device == "mps":
+        writer.add_scalar("memory/allocated_gb", torch.mps.current_allocated_memory() / 1e9, step)
+        writer.add_scalar("memory/driver_gb", torch.mps.driver_allocated_memory() / 1e9, step)
+    elif device.startswith("cuda"):
+        writer.add_scalar("memory/allocated_gb", torch.cuda.memory_allocated(device) / 1e9, step)
+        writer.add_scalar("memory/driver_gb", torch.cuda.memory_reserved(device) / 1e9, step)
+
+
+def evaluate_and_log(torch, model, features, writer, held_out: HeldOut, batch_seconds: float, device: str,
+                     step: int) -> ScoreResult:
+    """Score the held-out clips, log their CER and WER at `step`, and print them."""
+    start = time.perf_counter()
+    score = evaluate(torch, model, features, held_out, batch_seconds, device)
+    writer.add_scalar("held_out/character_error_rate", score.character_error_rate, step)
+    writer.add_scalar("held_out/word_error_rate", score.word_error_rate, step)
+    writer.flush()
+    print(f"held out at step {step}\tCER {score.character_error_rate:.2%}\tWER {score.word_error_rate:.2%}\t"
+          f"{time.perf_counter() - start:.1f} s")
+    return score
+
+
+def evaluate(torch, model, features, held_out: HeldOut, batch_seconds: float, device: str) -> ScoreResult:
+    """Transcribe the held-out clips greedily in eval mode and score them as `compare` does; leaves the model training."""
+    tokens = {index: token for token, index in held_out.vocabulary.items()}
+    hypotheses = [""] * len(held_out.samples)
+    model.eval()
+    for batch in length_batches([duration_seconds(samples) for samples in held_out.samples], batch_seconds):
+        inputs = features([held_out.samples[index] for index in batch], sampling_rate=TARGET_SAMPLE_RATE,
+                          return_tensors="pt")
+        ids = model.generate(input_values=inputs["input_values"].to(device),
+                             padding_mask=inputs["padding_mask"].to(device))
+        for index, clip_ids in zip(batch, ids.tolist()):
+            hypotheses[index] = ctc_text(clip_ids, tokens)
+    model.train()
+    if device == "mps":
+        torch.mps.empty_cache()
+    return score_pairs((str(index), text, hypothesis)
+                       for index, (text, hypothesis) in enumerate(zip(held_out.texts, hypotheses)))
 
 
 def train_step(torch, model, features, optimiser, clips: list[Clip], batches: Iterator[list[int]], device: str,
@@ -285,13 +371,35 @@ def base_speakers(base: str) -> set[str]:
     return read_speakers(directory / SPEAKERS_FILE)
 
 
-def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> dict:
+def read_held_out(test_split: Path, vocabulary: dict[str, int]) -> tuple[HeldOut, list[dict]]:
+    """The held-out clips and their rows; refuses a clip the model cannot take or that has nothing to score."""
+    rows = [json.loads(line) for line in test_split.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not rows:
+        raise ValueError(f"{test_split} has no clips")
+    unscorable = [row["file_name"] for row in rows if not normalise(row["text"])]
+    if unscorable:
+        raise ValueError(f"{len(unscorable)} held-out clip(s) have nothing to score once punctuation is removed: "
+                         f"{', '.join(unscorable)}")
+    return HeldOut(load_samples(test_split.parent, rows), [row["text"] for row in rows], vocabulary), rows
+
+
+def discard_run(out: Path, fresh: bool) -> None:
+    """Remove everything a failed run wrote into `out`, which held nothing before it."""
+    shutil.rmtree(out, ignore_errors=True)
+    if not fresh:
+        out.mkdir()
+
+
+def fine_tune(train_split: Path, base: str, out: Path, settings: Settings, test_split: Path | None = None) -> dict:
     """Check the training split against the base, train, and write `training.json` and `speakers.txt` beside the checkpoint.
 
-    `speakers.txt` lists the split's speakers and those behind a base run. Returns the training record, which names the
-    base and the split's digest but no speaker, recording or text.
+    `speakers.txt` lists the split's speakers and those behind a base run. With `test_split` and `settings.eval_every`,
+    training scores the test split as it goes. Returns the training record, which names the base and the splits'
+    digests but no speaker, recording or text. A run that fails writes nothing; one interrupted keeps what it wrote.
     """
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    if (settings.eval_every is None) != (test_split is None):
+        raise ValueError("--eval-every and --eval go together: give both to score a held-out split during training")
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(f"{out} is not empty; fine-tune writes into a new directory")
     dataset = train_split.parent
@@ -304,8 +412,14 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
     clips = [Clip(samples, clip_labels) for samples, clip_labels in zip(load_samples(dataset, rows), labels)]
     digest = digest_rows(dataset, rows)
     lineage = base_training(base) if revision is None else []
+    held_out, held_out_rows = read_held_out(test_split, vocabulary) if test_split is not None else (None, [])
 
-    result = train(base, revision, clips, out, settings)
+    fresh = not out.exists()
+    try:
+        result = train(base, revision, clips, out, settings, held_out)
+    except Exception:
+        discard_run(out, fresh)
+        raise
     out.mkdir(parents=True, exist_ok=True)
     (out / VOCABULARY_FILE).write_text(json.dumps(vocabulary, ensure_ascii=False), encoding="utf-8")
     record = {
@@ -314,7 +428,8 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
         "train_split_sha256": digest,
         "clips": len(clips),
         "hours": sum(row["duration_s"] for row in rows) / 3600,
-        **{key: value for key, value in asdict(settings).items() if key not in ("device", "max_memory_gb")},
+        **{key: value for key, value in asdict(settings).items()
+           if key not in ("device", "max_memory_gb", "eval_every")},
         "seed": SEED,
         "device": result.device,
         "max_memory_gb": result.max_memory_gb,
@@ -322,6 +437,13 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
         "seconds_per_step": result.seconds / settings.steps,
         "final_loss": result.losses[-1],
         "base_training": lineage,
+        "held_out": None if result.held_out is None else {
+            "every": settings.eval_every,
+            "test_split_sha256": digest_rows(test_split.parent, held_out_rows),
+            "clips": len(held_out_rows),
+            "character_error_rate": result.held_out.character_error_rate,
+            "word_error_rate": result.held_out.word_error_rate,
+        },
     }
     (out / TRAINING_FILE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     (out / SPEAKERS_FILE).write_text("".join(f"{speaker}\n" for speaker in sorted(speakers)), encoding="utf-8")

@@ -57,6 +57,59 @@ def test_fine_tune_lowers_the_loss_and_writes_a_loadable_checkpoint(tmp_path, ca
     assert OmniASRForCTC.from_pretrained(out).config.vocab_size == len(TINY_VOCABULARY)
 
 
+def write_mixed_test_split(directory: Path) -> Path:
+    """Two held-out tones beside the training split, with invented texts."""
+    rows = []
+    for number, (seconds, text) in enumerate([(1.0, "ꤊꤋ"), (0.5, "ꤋ")]):
+        file_name = f"audio/held-out-{number}.flac"
+        soundfile.write(directory / file_name, sine(seconds), 16000, format="FLAC", subtype="PCM_16")
+        rows.append({"file_name": file_name, "text": text, "speaker": f"spk-held-{number}", "duration_s": seconds})
+    (directory / "test.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    return directory / "test.jsonl"
+
+
+def read_scalars(directory: Path) -> dict[str, list[tuple[int, float]]]:
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    events = EventAccumulator(str(directory))
+    events.Reload()
+    return {tag: [(event.step, event.value) for event in events.Scalars(tag)] for tag in events.Tags()["scalars"]}
+
+
+def available_devices() -> list[str]:
+    import torch
+
+    return ["cpu", *(["mps"] if torch.backends.mps.is_available() else [])]
+
+
+@pytest.mark.parametrize("device", available_devices())
+def test_fine_tune_logs_training_and_held_out_scalars_for_tensorboard(device, tmp_path):
+    train_split = write_mixed_train_split(tmp_path / "d")
+    test_split = write_mixed_test_split(tmp_path / "d")
+    base = write_tiny_base(tmp_path / "base")
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(out), "--steps", "5", "--lr", "3e-3",
+                 "--batch-seconds", "6", "--device", device, "--eval-every", "2", "--eval", str(test_split)]) == 0
+
+    scalars = read_scalars(out / "tensorboard")
+    training_tags = ["train/loss", "train/learning_rate", "train/seconds_per_step"]
+    memory_tags = ["memory/allocated_gb", "memory/driver_gb"] if device != "cpu" else []
+    for tag in [*training_tags, *memory_tags]:
+        assert [step for step, _ in scalars[tag]] == [1, 2, 3, 4, 5], tag
+    assert all(value == pytest.approx(3e-3) for _, value in scalars["train/learning_rate"])
+    for tag in ["held_out/character_error_rate", "held_out/word_error_rate"]:
+        assert [step for step, _ in scalars[tag]] == [0, 2, 4, 5], tag
+    assert set(scalars) == {*training_tags, *memory_tags, "held_out/character_error_rate", "held_out/word_error_rate"}
+
+    record = json.loads((out / "training.json").read_text(encoding="utf-8"))
+    assert record["held_out"]["character_error_rate"] == pytest.approx(scalars["held_out/character_error_rate"][-1][1])
+    event_bytes = b"".join(path.read_bytes() for path in (out / "tensorboard").iterdir())
+    rows = [json.loads(line) for line in (tmp_path / "d" / "test.jsonl").read_text(encoding="utf-8").splitlines()]
+    for secret in [str(tmp_path), *(row["text"] for row in rows), *(row["speaker"] for row in rows),
+                   *(row["file_name"] for row in rows)]:
+        assert secret.encode() not in event_bytes
+
+
 def write_varied_train_split(directory: Path) -> Path:
     """Tones of many lengths, so nearly every batch has a shape of its own."""
     (directory / "audio").mkdir(parents=True)

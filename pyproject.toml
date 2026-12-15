@@ -24,6 +24,7 @@ mms = [
 train = [
     "onnx>=1.23",
     "onnxruntime>=1.20",
+    "tensorboard>=2.20",
     "torch>=2.6",
     "transformers>=5.27.1",
 ]

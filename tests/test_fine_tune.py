@@ -1,5 +1,7 @@
 import json
 import os
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -57,7 +59,7 @@ def test_fine_tune_writes_training_record_without_speakers_or_text(tmp_path, fak
         "base": "base", "base_revision": None, "train_split_sha256": digest_rows(train_split.parent, rows),
         "clips": len(rows), "hours": sum(row["duration_s"] for row in rows) / 3600,
         "steps": 2, "learning_rate": 1e-5, "batch_seconds": 60.0, "accumulate": 1, "seed": 0,
-        "device": "cpu", "seconds": 2.0, "seconds_per_step": 1.0, "final_loss": 4.0,
+        "device": "cpu", "seconds": 2.0, "seconds_per_step": 1.0, "final_loss": 4.0, "base_training": [],
     }
     written = (out / "training.json").read_text(encoding="utf-8")
     assert not any(row["speaker"] in written or row["text"] in written for row in rows)
@@ -149,3 +151,69 @@ def test_fine_tune_refuses_counts_below_one(option):
     arguments = ["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5"]
     with pytest.raises(SystemExit):
         build_parser().parse_args([*arguments, option, "0"])
+
+
+def test_fine_tune_records_the_training_splits_of_a_base_built_by_earlier_runs(tmp_path, fake_train):
+    base = write_base(tmp_path / "base")
+    (base / "training.json").write_text(json.dumps({"train_split_sha256": "b" * 64, "base_training": ["a" * 64]}))
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(write_train_split(tmp_path / "d")), "--base", str(base), "--out", str(out), "--steps", "1"]) == 0
+    assert json.loads((out / "training.json").read_text())["base_training"] == ["b" * 64, "a" * 64]
+
+
+def test_fine_tune_refuses_clips_too_short_for_the_model(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    rows = [json.loads(line) for line in train_split.read_text(encoding="utf-8").splitlines()]
+    soundfile.write(train_split.parent / rows[0]["file_name"], sine(0.02), 16000, format="FLAC", subtype="PCM_16")
+    base = write_base(tmp_path / "base")
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(tmp_path / "run"), "--steps", "1"]) == 1
+    error = capsys.readouterr().err
+    assert rows[0]["file_name"] in error and "0.025" in error
+    assert not fake_train
+
+
+@pytest.fixture
+def fake_hub(monkeypatch):
+    """A stand-in for huggingface_hub that records the model ids asked for, so no test reaches huggingface.co."""
+    requested = []
+
+    class Info:
+        sha = "c" * 40
+
+    def model_info(model_id):
+        requested.append(model_id)
+        return Info()
+
+    def hf_hub_download(model_id, file_name, revision):
+        path = Path(os.environ["FAKE_HUB"]) / file_name
+        path.write_text(json.dumps(TINY_VOCABULARY, ensure_ascii=False), encoding="utf-8")
+        return str(path)
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(model_info=model_info, hf_hub_download=hf_hub_download))
+    return requested
+
+
+@pytest.mark.parametrize("base", ["./missing", "{tmp}/missing", "{tmp}/a-file", "runs/mistyped", "a-file"])
+def test_fine_tune_never_sends_a_local_path_to_the_hub(base, tmp_path, fake_train, fake_hub, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "a-file").write_text("not a model")
+    train_split = write_train_split(tmp_path / "d")
+    base = base.format(tmp=tmp_path)
+    assert main(["fine-tune", str(train_split), "--base", base, "--out", str(tmp_path / "run"), "--steps", "1"]) == 1
+    assert "not a directory" in capsys.readouterr().err
+    assert not fake_hub and not fake_train
+
+
+def test_fine_tune_pins_a_hub_base_to_its_current_commit(tmp_path, fake_train, fake_hub, monkeypatch):
+    monkeypatch.setenv("FAKE_HUB", str(tmp_path))
+    out = tmp_path / "run"
+    base = "hf-audio/omniasr-ctc-300m-v2"
+    assert main(["fine-tune", str(write_train_split(tmp_path / "d")), "--base", base, "--out", str(out), "--steps", "1"]) == 0
+    assert fake_hub == [base]
+    record = json.loads((out / "training.json").read_text())
+    assert (record["base"], record["base_revision"], record["base_training"]) == (base, "c" * 40, [])
+
+
+def test_padded_labels_fill_with_the_index_the_ctc_loss_ignores():
+    assert fine_tune.padded_labels([[5], [5, 4, 6]]) == [[5, -100, -100], [5, 4, 6]]

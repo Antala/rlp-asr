@@ -20,7 +20,10 @@ from rlp_asr.scoring import normalise
 from rlp_asr.split import digest_rows
 
 VOCABULARY_FILE = "vocab.json"
+TRAINING_FILE = "training.json"
 SEED = 0
+# The convolutional front end needs 400 samples, 25 ms, to produce a single frame.
+MIN_CLIP_SAMPLES = 400
 
 
 @dataclass(frozen=True)
@@ -52,10 +55,18 @@ def import_train_extra(name: str):
         raise ValueError(f"fine-tune needs {name}; install the train extra with `uv sync --extra train`") from None
 
 
+def looks_local(base: str) -> bool:
+    """Whether a base names a local path rather than a Hub `namespace/name`, including a mistyped one."""
+    return (base.startswith((".", "/", "~")) or "\\" in base or base.count("/") > 1 or Path(base).exists()
+            or Path(base.split("/")[0]).is_dir())
+
+
 def base_vocabulary(base: str) -> tuple[dict[str, int], str | None]:
     """A base model's vocabulary, and for a Hub model the commit it resolved to, which pins every later download."""
     directory = Path(base)
-    if directory.is_dir():
+    if looks_local(base):
+        if not directory.is_dir():
+            raise ValueError(f"--base {base} is not a directory; a local base is a checkpoint directory")
         return json.loads((directory / VOCABULARY_FILE).read_text(encoding="utf-8")), None
     hub = import_train_extra("huggingface_hub")
     revision = hub.model_info(base).sha
@@ -78,17 +89,20 @@ def encode_texts(rows: list[dict], vocabulary: dict[str, int]) -> list[list[int]
 
 
 def load_samples(dataset: Path, rows: list[dict]) -> list[np.ndarray]:
-    """Every clip's audio; refuses, naming them, clips too long for the model."""
-    samples, too_long = [], []
+    """Every clip's audio; refuses, naming them, clips too long or too short for the model."""
+    samples, refused = [], []
     for row in rows:
         clip = load_audio(dataset / row["file_name"])
         try:
             check_clip_length(clip)
         except ClipTooLongError as error:
-            too_long.append(f"{row['file_name']} ({error})")
+            refused.append(f"{row['file_name']} ({error})")
+        if len(clip) < MIN_CLIP_SAMPLES:
+            refused.append(f"{row['file_name']} ({duration_seconds(clip):.3f} s; the model needs at least "
+                           f"{MIN_CLIP_SAMPLES / TARGET_SAMPLE_RATE} s)")
         samples.append(clip)
-    if too_long:
-        raise ValueError(f"{len(too_long)} clip(s) too long to train on: {'; '.join(too_long)}")
+    if refused:
+        raise ValueError(f"{len(refused)} clip(s) the model cannot train on: {'; '.join(refused)}")
     return samples
 
 
@@ -115,6 +129,12 @@ def epochs(batches: list[list[int]], seed: int) -> Iterator[list[int]]:
         order = list(batches)
         generator.shuffle(order)
         yield from order
+
+
+def padded_labels(labels: list[list[int]]) -> list[list[int]]:
+    """Labels of one batch padded to equal length with -100, which the CTC loss ignores."""
+    longest = max(len(clip_labels) for clip_labels in labels)
+    return [clip_labels + [-100] * (longest - len(clip_labels)) for clip_labels in labels]
 
 
 def choose_device(torch, requested: str) -> str:
@@ -149,8 +169,7 @@ def train(base: str, revision: str | None, clips: list[Clip], out: Path, setting
         for _ in range(settings.accumulate):
             batch = [clips[index] for index in next(batches)]
             inputs = features([clip.samples for clip in batch], sampling_rate=TARGET_SAMPLE_RATE, return_tensors="pt")
-            longest = max(len(clip.labels) for clip in batch)
-            labels = torch.tensor([clip.labels + [-100] * (longest - len(clip.labels)) for clip in batch])
+            labels = torch.tensor(padded_labels([clip.labels for clip in batch]))
             loss = model(input_values=inputs["input_values"].to(device), padding_mask=inputs["padding_mask"].to(device),
                          labels=labels.to(device)).loss / settings.accumulate
             loss.backward()
@@ -163,6 +182,15 @@ def train(base: str, revision: str | None, clips: list[Clip], out: Path, setting
 
     model.save_pretrained(out)
     return TrainingResult(device=device, losses=losses, seconds=seconds)
+
+
+def base_training(base: str) -> list[str]:
+    """The training split digests behind a base, newest first; empty for a base that no run here produced."""
+    record_path = Path(base) / TRAINING_FILE
+    if not record_path.is_file():
+        return []
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    return [record["train_split_sha256"], *record["base_training"]]
 
 
 def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> dict:
@@ -181,6 +209,7 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
     labels = encode_texts(rows, vocabulary)
     clips = [Clip(samples, clip_labels) for samples, clip_labels in zip(load_samples(dataset, rows), labels)]
     digest = digest_rows(dataset, rows)
+    lineage = base_training(base) if revision is None else []
 
     out.mkdir(parents=True, exist_ok=True)
     result = train(base, revision, clips, out, settings)
@@ -197,6 +226,7 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
         "seconds": result.seconds,
         "seconds_per_step": result.seconds / settings.steps,
         "final_loss": result.losses[-1],
+        "base_training": lineage,
     }
-    (out / "training.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    (out / TRAINING_FILE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return record

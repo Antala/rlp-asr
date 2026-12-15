@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
+import soundfile
 
+from conftest import sine
 from rlp_asr.cli import main
-from test_fine_tune import TINY_VOCABULARY, write_train_split
+from test_fine_tune import TINY_VOCABULARY
 
 pytestmark = pytest.mark.train
 
@@ -23,14 +25,27 @@ def write_tiny_base(directory: Path) -> Path:
     return directory
 
 
+def write_mixed_train_split(directory: Path) -> Path:
+    """Tones of two lengths with invented texts of different lengths, so a batch pads both audio and labels."""
+    clips = [(0.5, "ꤊ"), (1.5, "ꤊꤋ ꤋꤊ"), (0.5, "ꤋꤊ"), (1.5, "ꤋ ꤊꤊ")]
+    (directory / "audio").mkdir(parents=True)
+    rows = []
+    for number, (seconds, text) in enumerate(clips):
+        file_name = f"audio/clip-{number}.flac"
+        soundfile.write(directory / file_name, sine(seconds), 16000, format="FLAC", subtype="PCM_16")
+        rows.append({"file_name": file_name, "text": text, "speaker": f"spk-{number:06x}", "duration_s": seconds})
+    (directory / "train.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    return directory / "train.jsonl"
+
+
 def test_fine_tune_lowers_the_loss_and_writes_a_loadable_checkpoint(tmp_path, capsys):
     from transformers import OmniASRForCTC
 
-    train_split = write_train_split(tmp_path / "d")
+    train_split = write_mixed_train_split(tmp_path / "d")
     base = write_tiny_base(tmp_path / "base")
     out = tmp_path / "run"
     assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(out), "--steps", "8", "--lr", "3e-3",
-                 "--batch-seconds", "4", "--device", "cpu"]) == 0
+                 "--batch-seconds", "6", "--device", "cpu"]) == 0
 
     losses = [float(line.split("\t")[1].removeprefix("loss ")) for line in capsys.readouterr().out.splitlines()
               if line.startswith("step ")]

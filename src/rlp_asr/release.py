@@ -66,6 +66,24 @@ def percent(rate: float) -> str:
     return f"{rate:.2%}"
 
 
+NOT_RECORDED = "not recorded"
+
+
+def schedule(training: dict) -> str:
+    """The learning-rate schedule a run recorded; runs before the schedule existed recorded none."""
+    if "warmup_fraction" not in training:
+        return NOT_RECORDED
+    if training["warmup_fraction"] == 0:
+        return "no warm-up, linear decay to zero"
+    return f"warm-up over {training['warmup_fraction']:.0%} of steps, then linear decay to zero"
+
+
+def feature_encoder(training: dict) -> str:
+    if "freeze_feature_encoder" not in training:
+        return f"feature encoder {NOT_RECORDED}"
+    return "feature encoder frozen" if training["freeze_feature_encoder"] else "feature encoder trained"
+
+
 def model_card(entry: dict, training: dict, comparison: dict, details: Release) -> str:
     revision = training["base_revision"] or "a local checkpoint"
     lineage = "".join(f"- `{digest}`\n" for digest in training["base_training"]) or "- none\n"
@@ -89,8 +107,9 @@ Speech recognition for {', '.join(entry['languages'])}, fine-tuned from `{traini
 
 - Training split SHA-256: `{training['train_split_sha256']}`
 - {training['clips']} clips, {training['hours']:.2f} h
-- {training['steps']} step(s), learning rate {training['learning_rate']}, {training['batch_seconds']} s of audio per batch, \
+- {training['steps']} step(s), peak learning rate {training['learning_rate']}, {training['batch_seconds']} s of audio per batch, \
 {training['accumulate']} batch(es) per step, seed {training['seed']}
+- Schedule: {schedule(training)}; {feature_encoder(training)}; dropout {training.get('dropout', NOT_RECORDED)}
 
 Training splits behind the base, newest first:
 

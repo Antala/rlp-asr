@@ -105,9 +105,14 @@ def test_model_card_records_training_comparison_approval_licence_and_day(tmp_pat
     assert str(tmp_path) not in card
 
 
+def test_release_copies_the_exports_training_record_so_trained_on_can_trace_it(tmp_path):
+    assert main(release_arguments(tmp_path)) == 0
+    assert json.loads((tmp_path / "release" / "training.json").read_text(encoding="utf-8")) == TRAINING
+
+
 def test_release_writes_no_local_path(tmp_path):
     assert main(release_arguments(tmp_path)) == 0
-    for name in ("asr-model.json", "MODEL_CARD.md"):
+    for name in ("asr-model.json", "MODEL_CARD.md", "training.json"):
         written = (tmp_path / "release" / name).read_text(encoding="utf-8")
         assert str(tmp_path) not in written and "exports/" not in written
 

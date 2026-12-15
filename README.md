@@ -258,6 +258,30 @@ Then, by hand, publish the files and offer them to phones:
 
 2. In rlp-app, open a pull request that puts `asr-model.json` first in `asr_models` of the language's pack, such as `assets/languages/karenni.json`. The app transcribes with the first installed model in pack order, so a model listed after the stock one is not used on a phone that has both. The pack is bundled, so the model reaches phones with the next app build.
 
+### `trained-on`
+
+Lists the datasets that hold a speaker and every model trained on them, so a withdrawal reaches each one:
+
+```sh
+uv run rlp-asr trained-on spk-000000 --datasets datasets --models runs exports release
+```
+
+```text
+datasets/2026-12/metadata.jsonl sha256 e28f23fc957c5efa02bb0b7460ac3f01c2f8f5b92a200451fde2f0d46270b084
+datasets/2026-12/train.jsonl sha256 457c12f424f906f3c5b2a4763fabe051572ef8feba32736f7794dc1e4fe1d529
+runs/2026-12 trained on datasets/2026-12/train.jsonl
+exports/2026-12 trained on datasets/2026-12/train.jsonl
+release/karenni-ctc-2026-12 trained on datasets/2026-12/train.jsonl
+```
+
+That output is from a generated dataset and hand-written training records.
+
+- `--datasets` and `--models` each take directories, searched for datasets (a directory holding `metadata.jsonl`) and for models (a directory holding `training.json`: a run, an export or a release). A path holding none is an error, so a mistyped path cannot pass for "nothing found".
+- In each dataset, `metadata.jsonl`, `train.jsonl` and `test.jsonl` are read. Each that holds the speaker is listed with its digest, computed as `fine-tune` computes the digest of the split it trains on.
+- A model is listed as `trained on` a file when its `training.json` records that file's digest, and as `built on a model trained on` it when the digest is in its `base_training`. The match is by digest, so it is exact: a dataset changed or re-split since a model was trained on it no longer matches. Run `trained-on` before deleting or re-importing anything.
+- A speaker only in `test.jsonl` trained no model, and the output says so instead of listing models. An unknown speaker gives `no dataset holds this speaker`. Either way the command succeeds.
+- The output names directories and digests only: no other speaker, recording or text.
+
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:

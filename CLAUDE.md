@@ -3,7 +3,7 @@
 The Refugee Language Project's speech model CLI: fetch and run models, score them, and turn rlp-app exports into consented training datasets. Its community data rules, at the end, outrank every other rule here. The README documents each command.
 
 ```
-src/rlp_asr/cli.py            the ten commands
+src/rlp_asr/cli.py            the eleven commands
 src/rlp_asr/import_export.py  app export zip → dataset; the export contract's reader
 src/rlp_asr/scoring.py        CER and WER
 src/rlp_asr/split.py          by-speaker train/test split; dataset digest
@@ -11,6 +11,7 @@ src/rlp_asr/model_check.py    a local model directory loads and decodes
 src/rlp_asr/fine_tune.py      fine-tune Omnilingual CTC; torch and transformers imported only to train
 src/rlp_asr/export.py         fine-tune run → sherpa-onnx int8 model and tokens.txt, as sherpa's own export
 src/rlp_asr/release.py        approved export → the app pack's asr_models entry and a model card; uploads nothing
+src/rlp_asr/trace.py          a speaker → the dataset files that hold them and the models trained on those
 src/rlp_asr/models.py, transcribe.py, audio.py, mms.py
 ```
 

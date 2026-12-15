@@ -1,6 +1,9 @@
 import json
 
+import pytest
+
 from rlp_asr.cli import main
+from rlp_asr.split import dataset_digest
 
 
 def test_score_command_prints_overall_cer(tmp_path, capsys):
@@ -88,6 +91,35 @@ def test_import_export_command_warns_about_repeated_speaker_rows(tmp_path, capsy
     export = write_export(tmp_path / "e.zip", [recording("r1", "spk-a")], [speaker("spk-a"), speaker("spk-a")], [])
     assert main(["import-export", str(export), str(tmp_path / "out")]) == 0
     assert "warning: repeated speaker rows merged: spk-a" in capsys.readouterr().err
+
+
+def test_split_command_prints_counts_hours_and_digest_but_no_speaker(tmp_path, capsys):
+    from test_split import SPEAKERS, write_dataset
+
+    dataset = write_dataset(tmp_path / "d", SPEAKERS)
+    assert main(["split", str(dataset), "--test-fraction", "0.2"]) == 0
+    out = capsys.readouterr().out
+    assert "train" in out and "test" in out and " h" in out
+    assert dataset_digest(dataset) in out
+    assert not any(speaker in out for speaker in SPEAKERS)
+    assert (dataset / "train.jsonl").exists() and (dataset / "test.jsonl").exists()
+
+
+def test_split_command_refuses_an_empty_side_in_one_line(tmp_path, capsys):
+    from test_split import SPEAKERS, write_dataset
+
+    dataset = write_dataset(tmp_path / "d", SPEAKERS[:1])
+    assert main(["split", str(dataset)]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and error.count("\n") == 1 and "empty" in error
+
+
+@pytest.mark.parametrize("fraction", ["0", "1", "-0.1", "x"])
+def test_split_command_rejects_a_fraction_outside_zero_and_one(tmp_path, capsys, fraction):
+    with pytest.raises(SystemExit) as exit:
+        main(["split", str(tmp_path), "--test-fraction", fraction])
+    assert exit.value.code == 2
+    assert "between 0 and 1" in capsys.readouterr().err
 
 
 def test_fetch_model_command_uses_registry(monkeypatch, tmp_path, capsys):

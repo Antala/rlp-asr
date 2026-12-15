@@ -9,6 +9,7 @@ from pathlib import Path
 from rlp_asr.import_export import import_export
 from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_files
 from rlp_asr.scoring import score_pairs
+from rlp_asr.split import split_dataset
 from rlp_asr.transcribe import Recogniser, SherpaOnnxRecogniser, collect_audio_items, transcribe_items
 
 MMS_MODEL = "mms-1b-all-kyu"
@@ -102,6 +103,25 @@ def run_import_export(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def run_split(arguments: argparse.Namespace) -> int:
+    report = split_dataset(arguments.dataset, arguments.test_fraction)
+    print(f"train: {report.train_clips} clip(s), {report.train_seconds / 3600:.2f} h")
+    print(f"test: {report.test_clips} clip(s), {report.test_seconds / 3600:.2f} h")
+    print(f"dataset sha256: {report.dataset_digest}")
+    return 0
+
+
+def fraction(text: str) -> float:
+    message = f"{text!r} is not a fraction between 0 and 1"
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(message) from None
+    if not 0 < value < 1:
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rlp-asr", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -130,6 +150,11 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("export", type=Path)
     importer.add_argument("out", type=Path)
     importer.set_defaults(run=run_import_export)
+
+    split = commands.add_parser("split", help="split a dataset by speaker into train.jsonl and a held-out test.jsonl")
+    split.add_argument("dataset", type=Path, help="a directory holding metadata.jsonl")
+    split.add_argument("--test-fraction", type=fraction, default=0.2, help="share of speakers held out for testing")
+    split.set_defaults(run=run_split)
     return parser
 
 

@@ -77,27 +77,28 @@ uv run rlp-asr fine-tune datasets/fleurs-mya/train.jsonl --base hf-audio/omniasr
 ```
 
 ```text
-held out at step 0	CER 11.41%	WER 79.83%	6.5 s
-step 1/300	loss 1.4326	0.8 s
-step 2/300	loss 1.0164	1.3 s
-step 3/300	loss 1.4810	1.8 s
+held out at step 0	CER 11.41%	WER 79.83%	7.4 s
+step 1/300	loss 0.7272	0.7 s
+step 2/300	loss 0.4356	1.1 s
+step 3/300	loss 1.1827	1.6 s
 …
-step 25/300	loss 1.3288	16.3 s
-held out at step 25	CER 13.82%	WER 85.14%	6.5 s
+step 25/300	loss 0.3310	14.6 s
+held out at step 25	CER 11.50%	WER 80.36%	7.2 s
 …
-step 300/300	loss 0.6547	282.9 s
-held out at step 300	CER 14.48%	WER 87.26%	7.9 s
-trained 300 step(s) on mps in 290.7 s, final loss 0.6547
+step 300/300	loss 0.4933	249.3 s
+held out at step 300	CER 11.40%	WER 80.15%	7.7 s
+trained 300 step(s) on mps in 257.0 s, final loss 0.4933
 ```
 
 The model's loading messages are left out.
 
 - `--base` is the model to start from. `hf-audio/omniasr-ctc-300m-v2` is Meta's Omnilingual CTC 300M, version 2 (Apache-2.0), downloaded once, about 1.3 GB. Only the base is downloaded; nothing is uploaded.
 - `--steps` is how many updates to make, and has no default. Each step trains on up to `--batch-seconds` of audio, so `--steps` × `--batch-seconds` ÷ the training split's seconds is roughly the number of passes over it: here 300 × 40 s over 1.42 h, about 2.3 passes.
+- The recipe is the default one: a peak learning rate (`--lr`) of 1e-6, reached over the first 10% of the steps (`--warmup-fraction`) and falling to zero by the last; the convolutional feature encoder frozen (`--no-freeze-feature-encoder` trains it too); dropout off. It is the only recipe of those tried below that did not make this test worse at any step.
 - `--max-memory-gb` caps the memory training may use. The default is half of what the computer's graphics memory allows, at most 32 GB. If a batch needs more, the command stops with one `error:` line and writes nothing; use a smaller `--batch-seconds`.
 - The command refuses, before training, any transcript with a character the model cannot write, and lists the characters. The Kayah Li digits, plophu (U+A92B), cwi (U+A92E) and shya (U+A92F) are among them.
   TODO(community): whether transcripts avoid those characters or the vocabulary is extended, which is a larger change.
-- `--eval-every 25 --eval datasets/fleurs-mya/test.jsonl` scores the held-out set before training, every 25 steps and at the end, as `compare` scores it. Give both or neither. It costs time: here 6.5–8.4 s a score, which made the run about 45% longer. Score less often, say every 50 or 100 steps, on a long run.
+- `--eval-every 25 --eval datasets/fleurs-mya/test.jsonl` scores the held-out set before training, every 25 steps and at the end, as `compare` scores it. Give both or neither. It costs time: here 7.1–7.7 s a score, 95 s of the run's 257 s. Score less often, say every 50 or 100 steps, on a long run.
 - The loss jumps from batch to batch; look at its trend.
 - `runs/fleurs-mya-300` holds the checkpoint, `training.json` (what was trained, on which split, and how, and with `--eval` the last held-out CER and WER), `speakers.txt` (who it was trained on) and `tensorboard/`. Treat the whole run like the dataset.
 
@@ -118,13 +119,41 @@ The logs hold numbers only, never a transcript or a speaker id:
 - `memory/allocated_gb` and `memory/driver_gb` on MPS or CUDA: what the weights and optimiser hold, and what the device has taken in all, which is what `--max-memory-gb` caps.
 - `held_out/character_error_rate` and `held_out/word_error_rate`, with `--eval`: how the model does on the held-out speakers. This is the curve to watch. Step 0 is the base model. A falling curve means training is helping; one that rises above step 0 means the run is making the model worse, and one that falls and then rises again means it has started to learn the training clips by heart, so train again with `--steps` at its lowest point. A run saves only its last step.
 
-The FLEURS run's held-out CER:
+The FLEURS run's held-out CER, with the default recipe, stayed within 0.1 point of the base model throughout:
 
 | Step | 0 | 25 | 50 | 75 | 100 | 125 | 150 | 175 | 200 | 225 | 250 | 275 | 300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| CER % | 11.41 | 13.82 | 14.06 | 14.20 | 14.04 | 14.03 | 14.45 | 14.20 | 14.22 | 14.88 | 14.48 | 14.30 | 14.48 |
+| CER % | 11.41 | 11.50 | 11.46 | 11.48 | 11.48 | 11.45 | 11.47 | 11.45 | 11.48 | 11.48 | 11.50 | 11.44 | 11.40 |
 
-The model was at its best before training. Within 25 steps the CER had risen by 2.4 points, and it stayed there while the loss kept falling (mean 1.13 over the first 25 steps, 0.75 over the last 25). This run should have been stopped at step 25 and tried again with other settings, such as a lower `--lr`.
+**No recipe tried made this model better on this test; the default is the one that did not make it worse.** On 97 held-out clips, the CER of a run differs from the base model's by noise of about ±0.3 points (a 95% interval, resampling the clips). Each run below changes one or two settings from an earlier one, on the same split, with 300 steps of 40 s batches. The runs above "hidden dropout off" kept the dropout of the Hugging Face config:
+
+| Run | 0 | 25 | 50 | 100 | 150 | 200 | 250 | 300 | Worst |
+|---|---|---|---|---|---|---|---|---|---|
+| `--lr` 1e-5 constant, every weight, dropout as the Hugging Face config has it | 11.41 | 13.82 | 14.06 | 14.04 | 14.45 | 14.22 | 14.48 | 14.48 | 14.88 |
+| with a 10% warm-up and linear decay | 11.41 | 13.18 | 13.93 | 13.98 | 14.11 | 13.86 | 14.18 | 14.06 | 14.28 |
+| and the feature encoder frozen | 11.41 | 12.92 | 13.80 | 13.56 | 13.58 | 13.44 | 13.88 | 13.68 | 13.95 |
+| `--lr` 3e-6 | 11.41 | 12.93 | 12.63 | 12.75 | 12.64 | 12.67 | 12.91 | 12.88 | 12.93 |
+| `--lr` 1e-6 | 11.41 | 12.10 | 12.34 | 12.26 | 12.25 | 12.25 | 12.30 | 12.35 | 12.35 |
+| 1e-5, frozen encoder, transcripts without punctuation | 11.41 | 13.25 | 13.80 | 13.74 | 13.84 | 13.68 | 13.86 | 13.84 | 14.48 |
+| also lower case, digit-only words dropped | 11.41 | 13.17 | 13.72 | 14.02 | 13.89 | 13.70 | 13.97 | 13.92 | 14.22 |
+| 1e-5, frozen encoder, hidden dropout off | 11.41 | 12.08 | 12.25 | 12.53 | 12.54 | 12.80 | 12.97 | 12.89 | 13.33 |
+| every dropout and layerdrop off | 11.41 | 12.09 | 12.55 | 12.80 | 12.70 | 12.28 | 12.09 | 12.26 | 13.10 |
+| … and only the top 4 of 24 layers and the output trained | 11.41 | 11.64 | 12.01 | 11.85 | 12.00 | 11.80 | 11.64 | 11.71 | 12.01 |
+| … every layer, `--lr` 3e-6 | 11.41 | 11.64 | 12.02 | 11.93 | 11.80 | 11.54 | 11.62 | 11.61 | 12.02 |
+| … every layer, 1e-5, the 55 clips with Latin digits left out | 11.41 | 12.44 | 14.33 | 12.48 | 12.42 | 12.14 | 11.69 | 11.60 | 14.33 |
+| hidden dropout off, `--lr` 1e-6 | 11.41 | 11.50 | 11.51 | 11.57 | 11.49 | 11.48 | 11.43 | 11.43 | 11.57 |
+| the default: every dropout off, `--lr` 1e-6 | 11.41 | 11.50 | 11.46 | 11.48 | 11.47 | 11.48 | 11.50 | 11.40 | 11.50 |
+
+What the runs showed:
+
+- **Dropout did the most harm.** The Hugging Face config of the base sets a hidden dropout of 0.1, which Meta's own fine-tuning configuration sets to 0. With it, the base model's loss on the training clips in training mode was 1.37, against 0.62 with dropout off. Turning dropout off took the run at 1e-5 from 13.68 to 12.26 at step 300. `fine-tune` always trains with dropout off.
+- Warm-up and decay, and freezing the feature encoder, each helped a little. Lower learning rates helped most, and only 1e-6 stayed within noise of step 0 at every step.
+- Training only the top layers, at 1e-5, did about as well as every layer at 3e-6, so `fine-tune` has no option for it.
+- The transcripts' punctuation is not the cause: the base never writes punctuation, and `compare` removes it before scoring, but training without it changed nothing.
+- 102 of the 353 training transcripts mix in Latin letters or digits, such as years written `1990`; 55 have digits. The clips with Latin letters or digits in their held-out reference took over half of the extra errors, and leaving the 55 training clips with digits out ended the run lower (11.60 against 12.26) but jumped to 14.33 at step 50. It also trained on fewer clips, so the test does not settle it. How numbers are written in Kayah transcripts is a choice for the community before recording starts.
+- These held-out clips may flatter the base model. All 450 clips come from FLEURS's own training set, and the base scored 16.48% on 97 clips from FLEURS's test set, against 11.41% here. That fits the base having been trained on FLEURS, though no source here confirms it. A fine-tune at 1e-5 with the feature encoder frozen made the FLEURS test clips worse too, from 16.48% to 18.57%.
+
+At 1e-6, 300 steps barely move the model: the default recipe is safe, not useful, on this test. Whether Kayah behaves the same is untested; the base model is further from it, and the curve to watch is the same. If a run's held-out CER falls and stays down, try more steps or a higher `--lr`, one change at a time, and keep the run only if it beats step 0 by more than noise.
 
 The held-out score is a guide while training. Scoring the exported model with `compare`, as in step 5, is what a release is judged on.
 
@@ -161,10 +190,10 @@ uv run rlp-asr compare datasets/fleurs-mya/test.jsonl --baseline models/stock-v2
 
 ```text
 baseline stock-v2 (97 clips)	CER 11.52%	WER 80.25%
-candidate fleurs-mya-300 (97 clips)	CER 14.48%	WER 88.00%
+candidate fleurs-mya-300 (97 clips)	CER 11.49%	WER 79.72%
 ```
 
-**This fine-tune is worse than the model it started from**, as its TensorBoard curve showed from step 25, and so was a 100-step run (CER 14.18%). The full-precision checkpoint was worse too, on 20 of the clips (13.42% against 11.15%), so the loss came from training, not from export. A test like this one would not be approved. Try other settings, compare again, and release only a model that does better than the current one on the held-out speakers.
+**This fine-tune is no better than the model it started from**: 0.03 points apart, well within noise, as its TensorBoard curve showed. A test like this one would not be approved, as it gives phones nothing new. Release only a model that does better than the current one on the held-out speakers.
 
 `comparison.json` records both models' rates, the difference and which test split they were measured on. A release needs it, so keep it with the export.
 
@@ -280,9 +309,9 @@ Measured on the M4 Max for the FLEURS test above:
 |---|---|---|
 | `split`, 450 clips | 0.2 s | |
 | `compare`, 97 clips (0.37 h), two models on the CPU | 2 min 4 s | 2.6 GB |
-| `fine-tune`, 300 steps of 40 s batches (1.42 h of audio, 2.3 passes), MPS | 3 min 19 s training, 3 min 25 s in all | 20.3 GB, capped at 24 GB |
+| `fine-tune`, 300 steps of 40 s batches (1.42 h of audio, 2.3 passes), MPS, every weight trained with dropout on | 3 min 19 s training, 3 min 25 s in all | 20.3 GB, capped at 24 GB |
 | `fine-tune`, 100 steps, as above | 67 s training | |
-| `fine-tune`, 300 steps with `--eval-every 25` (13 scores of 97 clips) | 4 min 51 s training, 7.1 s a score | 20.3 GB |
+| `fine-tune`, 300 steps with `--eval-every 25` (13 scores of 97 clips), the default recipe | 4 min 17 s training, 7.1–7.7 s a score | 16.8 GB |
 | `export` | 12 s | 5.7 GB |
 | `check-model` | 0.5 s | |
 | `release`, `trained-on` | under 1 s | |

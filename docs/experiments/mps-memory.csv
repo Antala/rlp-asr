@@ -1,0 +1,157 @@
+run,recipe,step,driver_gib
+old-keep,"old recipe, cache kept",1,14.09
+old-keep,"old recipe, cache kept",2,14.37
+old-keep,"old recipe, cache kept",3,14.65
+old-keep,"old recipe, cache kept",4,17.11
+old-keep,"old recipe, cache kept",5,19.71
+old-keep,"old recipe, cache kept",6,21.41
+old-free,"old recipe, cache freed each step",1,10.15
+old-free,"old recipe, cache freed each step",2,10.15
+old-free,"old recipe, cache freed each step",3,10.15
+old-free,"old recipe, cache freed each step",4,10.15
+old-free,"old recipe, cache freed each step",5,10.15
+old-free,"old recipe, cache freed each step",6,10.15
+old-free,"old recipe, cache freed each step",7,11.15
+old-free,"old recipe, cache freed each step",8,10.15
+old-free,"old recipe, cache freed each step",9,10.15
+old-free,"old recipe, cache freed each step",10,10.15
+old-free,"old recipe, cache freed each step",11,10.15
+old-free,"old recipe, cache freed each step",12,10.15
+old-free,"old recipe, cache freed each step",13,10.15
+old-free,"old recipe, cache freed each step",14,10.15
+old-free,"old recipe, cache freed each step",15,10.15
+old-free,"old recipe, cache freed each step",16,10.15
+old-free,"old recipe, cache freed each step",17,10.15
+old-free,"old recipe, cache freed each step",18,10.15
+old-free,"old recipe, cache freed each step",19,10.15
+old-free,"old recipe, cache freed each step",20,10.15
+old-free,"old recipe, cache freed each step",21,10.15
+old-free,"old recipe, cache freed each step",22,10.15
+old-free,"old recipe, cache freed each step",23,12.15
+old-free,"old recipe, cache freed each step",24,10.15
+old-free,"old recipe, cache freed each step",25,10.15
+old-free,"old recipe, cache freed each step",26,10.15
+old-free,"old recipe, cache freed each step",27,11.15
+old-free,"old recipe, cache freed each step",28,10.15
+old-free,"old recipe, cache freed each step",29,10.15
+old-free,"old recipe, cache freed each step",30,10.15
+old-free,"old recipe, cache freed each step",31,10.15
+old-free,"old recipe, cache freed each step",32,10.15
+old-free,"old recipe, cache freed each step",33,10.15
+old-free,"old recipe, cache freed each step",34,10.15
+old-free,"old recipe, cache freed each step",35,10.15
+old-free,"old recipe, cache freed each step",36,10.15
+old-free,"old recipe, cache freed each step",37,10.15
+old-free,"old recipe, cache freed each step",38,10.15
+old-free,"old recipe, cache freed each step",39,10.15
+old-free,"old recipe, cache freed each step",40,10.15
+old-free,"old recipe, cache freed each step",41,10.15
+old-free,"old recipe, cache freed each step",42,10.15
+old-free,"old recipe, cache freed each step",43,10.15
+old-free,"old recipe, cache freed each step",44,10.15
+old-free,"old recipe, cache freed each step",45,11.15
+old-free,"old recipe, cache freed each step",46,10.15
+old-free,"old recipe, cache freed each step",47,10.15
+old-free,"old recipe, cache freed each step",48,12.15
+old-free,"old recipe, cache freed each step",49,10.15
+old-free,"old recipe, cache freed each step",50,10.15
+old-free,"old recipe, cache freed each step",51,10.15
+old-free,"old recipe, cache freed each step",52,10.15
+old-free,"old recipe, cache freed each step",53,10.15
+old-free,"old recipe, cache freed each step",54,10.15
+old-free,"old recipe, cache freed each step",55,10.15
+old-free,"old recipe, cache freed each step",56,10.15
+old-free,"old recipe, cache freed each step",57,10.15
+old-free,"old recipe, cache freed each step",58,10.15
+old-free,"old recipe, cache freed each step",59,12.16
+old-free,"old recipe, cache freed each step",60,10.15
+old-free,"old recipe, cache freed each step",61,10.15
+old-free,"old recipe, cache freed each step",62,10.15
+old-free,"old recipe, cache freed each step",63,12.15
+old-free,"old recipe, cache freed each step",64,10.15
+old-free,"old recipe, cache freed each step",65,10.15
+old-free,"old recipe, cache freed each step",66,10.15
+old-free,"old recipe, cache freed each step",67,10.15
+old-free,"old recipe, cache freed each step",68,11.15
+old-free,"old recipe, cache freed each step",69,10.15
+old-free,"old recipe, cache freed each step",70,10.15
+new-keep,"default recipe, cache kept",1,10.24
+new-keep,"default recipe, cache kept",2,11.24
+new-keep,"default recipe, cache kept",3,11.24
+new-keep,"default recipe, cache kept",4,12.25
+new-keep,"default recipe, cache kept",5,12.27
+new-keep,"default recipe, cache kept",6,12.29
+new-keep,"default recipe, cache kept",7,12.31
+new-keep,"default recipe, cache kept",8,12.31
+new-keep,"default recipe, cache kept",9,12.33
+new-keep,"default recipe, cache kept",10,12.33
+new-keep,"default recipe, cache kept",11,12.33
+new-keep,"default recipe, cache kept",12,12.35
+new-keep,"default recipe, cache kept",13,13.37
+new-keep,"default recipe, cache kept",14,13.39
+new-keep,"default recipe, cache kept",15,13.41
+new-keep,"default recipe, cache kept",16,13.43
+new-keep,"default recipe, cache kept",17,13.45
+new-keep,"default recipe, cache kept",18,13.47
+new-keep,"default recipe, cache kept",19,13.49
+new-keep,"default recipe, cache kept",20,15.49
+new-keep,"default recipe, cache kept",21,15.51
+new-keep,"default recipe, cache kept",22,15.53
+new-keep,"default recipe, cache kept",23,15.54
+new-keep,"default recipe, cache kept",24,15.54
+new-keep,"default recipe, cache kept",25,15.56
+new-keep,"default recipe, cache kept",26,15.58
+new-keep,"default recipe, cache kept",27,15.6
+new-keep,"default recipe, cache kept",28,15.61
+new-keep,"default recipe, cache kept",29,15.61
+new-keep,"default recipe, cache kept",30,15.63
+new-keep,"default recipe, cache kept",31,15.65
+new-keep,"default recipe, cache kept",32,15.68
+new-keep,"default recipe, cache kept",33,15.69
+new-keep,"default recipe, cache kept",34,15.71
+new-keep,"default recipe, cache kept",35,15.74
+new-keep,"default recipe, cache kept",36,15.74
+new-keep,"default recipe, cache kept",37,15.74
+new-keep,"default recipe, cache kept",38,15.76
+new-keep,"default recipe, cache kept",39,15.78
+new-keep,"default recipe, cache kept",40,15.79
+new-free,"default recipe, cache freed each step",1,9.09
+new-free,"default recipe, cache freed each step",2,10.09
+new-free,"default recipe, cache freed each step",3,10.09
+new-free,"default recipe, cache freed each step",4,11.09
+new-free,"default recipe, cache freed each step",5,12.09
+new-free,"default recipe, cache freed each step",6,11.09
+new-free,"default recipe, cache freed each step",7,12.09
+new-free,"default recipe, cache freed each step",8,12.09
+new-free,"default recipe, cache freed each step",9,11.09
+new-free,"default recipe, cache freed each step",10,11.09
+new-free,"default recipe, cache freed each step",11,11.09
+new-free,"default recipe, cache freed each step",12,9.09
+new-free,"default recipe, cache freed each step",13,11.09
+new-free,"default recipe, cache freed each step",14,12.09
+new-free,"default recipe, cache freed each step",15,12.09
+new-free,"default recipe, cache freed each step",16,12.09
+new-free,"default recipe, cache freed each step",17,13.09
+new-free,"default recipe, cache freed each step",18,12.09
+new-free,"default recipe, cache freed each step",19,9.09
+new-free,"default recipe, cache freed each step",20,10.09
+new-free,"default recipe, cache freed each step",21,12.09
+new-free,"default recipe, cache freed each step",22,12.09
+new-free,"default recipe, cache freed each step",23,12.09
+new-free,"default recipe, cache freed each step",24,12.09
+new-free,"default recipe, cache freed each step",25,12.09
+new-free,"default recipe, cache freed each step",26,11.09
+new-free,"default recipe, cache freed each step",27,12.09
+new-free,"default recipe, cache freed each step",28,12.09
+new-free,"default recipe, cache freed each step",29,11.09
+new-free,"default recipe, cache freed each step",30,10.09
+new-free,"default recipe, cache freed each step",31,9.09
+new-free,"default recipe, cache freed each step",32,11.09
+new-free,"default recipe, cache freed each step",33,9.09
+new-free,"default recipe, cache freed each step",34,10.09
+new-free,"default recipe, cache freed each step",35,11.09
+new-free,"default recipe, cache freed each step",36,11.09
+new-free,"default recipe, cache freed each step",37,11.09
+new-free,"default recipe, cache freed each step",38,13.09
+new-free,"default recipe, cache freed each step",39,13.09
+new-free,"default recipe, cache freed each step",40,11.09

@@ -11,6 +11,7 @@ This repository covers:
 
 - [Data steward's guide](docs/data-steward-guide.md): receive a snapshot or export, keep it safe, import it, handle a withdrawal, and score a model, step by step.
 - [Training guide](docs/training-guide.md): fine-tune a model on a dataset, compare it with the current one, release it once approved and offer it to phones, and trace a withdrawn speaker to every model trained on them.
+- [Training experiments](docs/training-experiments.md): the held-out curves and memory measurements behind `fine-tune`'s defaults, with charts.
 
 The rest of this README is the command reference.
 

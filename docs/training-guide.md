@@ -153,6 +153,8 @@ What the runs showed:
 - 102 of the 353 training transcripts mix in Latin letters or digits, such as years written `1990`; 55 have digits. The clips with Latin letters or digits in their held-out reference took over half of the extra errors, and leaving the 55 training clips with digits out ended the run lower (11.60 against 12.26) but jumped to 14.33 at step 50. It also trained on fewer clips, so the test does not settle it. How numbers are written in Kayah transcripts is a choice for the community before recording starts.
 - These held-out clips may flatter the base model. All 450 clips come from FLEURS's own training set, and the base scored 16.48% on 97 clips from FLEURS's test set, against 11.41% here. That fits the base having been trained on FLEURS, though no source here confirms it. A fine-tune at 1e-5 with the feature encoder frozen made the FLEURS test clips worse too, from 16.48% to 18.57%.
 
+[Training experiments](training-experiments.md) charts these curves and the memory measurements.
+
 At 1e-6, 300 steps barely move the model: the default recipe is safe, not useful, on this test. Whether Kayah behaves the same is untested; the base model is further from it, and the curve to watch is the same. If a run's held-out CER falls and stays down, try more steps or a higher `--lr`, one change at a time, and keep the run only if it beats step 0 by more than noise.
 
 The held-out score is a guide while training. Scoring the exported model with `compare`, as in step 5, is what a release is judged on.

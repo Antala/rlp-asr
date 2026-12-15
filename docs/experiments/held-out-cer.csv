@@ -1,0 +1,183 @@
+run,recipe,step,cer_percent
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",0,11.41
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",25,13.82
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",50,14.06
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",75,14.2
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",100,14.04
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",125,14.03
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",150,14.45
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",175,14.2
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",200,14.22
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",225,14.88
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",250,14.48
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",275,14.3
+A,"old recipe: lr 1e-5 constant, every weight, shipped dropout",300,14.48
+B,"A + 10% warm-up, linear decay",0,11.41
+B,"A + 10% warm-up, linear decay",25,13.18
+B,"A + 10% warm-up, linear decay",50,13.93
+B,"A + 10% warm-up, linear decay",75,14.2
+B,"A + 10% warm-up, linear decay",100,13.98
+B,"A + 10% warm-up, linear decay",125,14.21
+B,"A + 10% warm-up, linear decay",150,14.11
+B,"A + 10% warm-up, linear decay",175,14.17
+B,"A + 10% warm-up, linear decay",200,13.86
+B,"A + 10% warm-up, linear decay",225,14.28
+B,"A + 10% warm-up, linear decay",250,14.18
+B,"A + 10% warm-up, linear decay",275,14.1
+B,"A + 10% warm-up, linear decay",300,14.06
+C,B + feature encoder frozen,0,11.41
+C,B + feature encoder frozen,25,12.92
+C,B + feature encoder frozen,50,13.8
+C,B + feature encoder frozen,75,13.94
+C,B + feature encoder frozen,100,13.56
+C,B + feature encoder frozen,125,13.63
+C,B + feature encoder frozen,150,13.58
+C,B + feature encoder frozen,175,13.58
+C,B + feature encoder frozen,200,13.44
+C,B + feature encoder frozen,225,13.95
+C,B + feature encoder frozen,250,13.88
+C,B + feature encoder frozen,275,13.75
+C,B + feature encoder frozen,300,13.68
+D,C at lr 3e-6,0,11.41
+D,C at lr 3e-6,25,12.93
+D,C at lr 3e-6,50,12.63
+D,C at lr 3e-6,75,12.9
+D,C at lr 3e-6,100,12.75
+D,C at lr 3e-6,125,12.58
+D,C at lr 3e-6,150,12.64
+D,C at lr 3e-6,175,12.76
+D,C at lr 3e-6,200,12.67
+D,C at lr 3e-6,225,12.85
+D,C at lr 3e-6,250,12.91
+D,C at lr 3e-6,275,12.89
+D,C at lr 3e-6,300,12.88
+E,C at lr 1e-6,0,11.41
+E,C at lr 1e-6,25,12.1
+E,C at lr 1e-6,50,12.34
+E,C at lr 1e-6,75,12.23
+E,C at lr 1e-6,100,12.26
+E,C at lr 1e-6,125,12.04
+E,C at lr 1e-6,150,12.25
+E,C at lr 1e-6,175,12.28
+E,C at lr 1e-6,200,12.25
+E,C at lr 1e-6,225,12.27
+E,C at lr 1e-6,250,12.3
+E,C at lr 1e-6,275,12.33
+E,C at lr 1e-6,300,12.35
+G,"C, labels without punctuation",0,11.41
+G,"C, labels without punctuation",25,13.25
+G,"C, labels without punctuation",50,13.8
+G,"C, labels without punctuation",75,14.48
+G,"C, labels without punctuation",100,13.74
+G,"C, labels without punctuation",125,13.82
+G,"C, labels without punctuation",150,13.84
+G,"C, labels without punctuation",175,13.83
+G,"C, labels without punctuation",200,13.68
+G,"C, labels without punctuation",225,13.93
+G,"C, labels without punctuation",250,13.86
+G,"C, labels without punctuation",275,13.82
+G,"C, labels without punctuation",300,13.84
+H,"C, Meta-style labels",0,11.41
+H,"C, Meta-style labels",25,13.17
+H,"C, Meta-style labels",50,13.72
+H,"C, Meta-style labels",75,14.22
+H,"C, Meta-style labels",100,14.02
+H,"C, Meta-style labels",125,13.99
+H,"C, Meta-style labels",150,13.89
+H,"C, Meta-style labels",175,14.1
+H,"C, Meta-style labels",200,13.7
+H,"C, Meta-style labels",225,14.07
+H,"C, Meta-style labels",250,13.97
+H,"C, Meta-style labels",275,13.93
+H,"C, Meta-style labels",300,13.92
+I,"C, hidden dropout 0",0,11.41
+I,"C, hidden dropout 0",25,12.08
+I,"C, hidden dropout 0",50,12.25
+I,"C, hidden dropout 0",75,13.33
+I,"C, hidden dropout 0",100,12.53
+I,"C, hidden dropout 0",125,12.31
+I,"C, hidden dropout 0",150,12.54
+I,"C, hidden dropout 0",175,13.13
+I,"C, hidden dropout 0",200,12.8
+I,"C, hidden dropout 0",225,13.06
+I,"C, hidden dropout 0",250,12.97
+I,"C, hidden dropout 0",275,12.85
+I,"C, hidden dropout 0",300,12.89
+J,"C, all dropout and layerdrop 0",0,11.41
+J,"C, all dropout and layerdrop 0",25,12.09
+J,"C, all dropout and layerdrop 0",50,12.55
+J,"C, all dropout and layerdrop 0",75,13.1
+J,"C, all dropout and layerdrop 0",100,12.8
+J,"C, all dropout and layerdrop 0",125,12.27
+J,"C, all dropout and layerdrop 0",150,12.7
+J,"C, all dropout and layerdrop 0",175,12.06
+J,"C, all dropout and layerdrop 0",200,12.28
+J,"C, all dropout and layerdrop 0",225,12.3
+J,"C, all dropout and layerdrop 0",250,12.09
+J,"C, all dropout and layerdrop 0",275,12.23
+J,"C, all dropout and layerdrop 0",300,12.26
+K,I at lr 1e-6,0,11.41
+K,I at lr 1e-6,25,11.5
+K,I at lr 1e-6,50,11.51
+K,I at lr 1e-6,75,11.52
+K,I at lr 1e-6,100,11.57
+K,I at lr 1e-6,125,11.5
+K,I at lr 1e-6,150,11.49
+K,I at lr 1e-6,175,11.42
+K,I at lr 1e-6,200,11.48
+K,I at lr 1e-6,225,11.43
+K,I at lr 1e-6,250,11.43
+K,I at lr 1e-6,275,11.42
+K,I at lr 1e-6,300,11.43
+L,J at lr 3e-6,0,11.41
+L,J at lr 3e-6,25,11.64
+L,J at lr 3e-6,50,12.02
+L,J at lr 3e-6,75,11.96
+L,J at lr 3e-6,100,11.93
+L,J at lr 3e-6,125,11.59
+L,J at lr 3e-6,150,11.8
+L,J at lr 3e-6,175,11.57
+L,J at lr 3e-6,200,11.54
+L,J at lr 3e-6,225,11.5
+L,J at lr 3e-6,250,11.62
+L,J at lr 3e-6,275,11.6
+L,J at lr 3e-6,300,11.61
+M,"J, top 4 layers and head only",0,11.41
+M,"J, top 4 layers and head only",25,11.64
+M,"J, top 4 layers and head only",50,12.01
+M,"J, top 4 layers and head only",75,11.9
+M,"J, top 4 layers and head only",100,11.85
+M,"J, top 4 layers and head only",125,11.76
+M,"J, top 4 layers and head only",150,12.0
+M,"J, top 4 layers and head only",175,11.65
+M,"J, top 4 layers and head only",200,11.8
+M,"J, top 4 layers and head only",225,11.54
+M,"J, top 4 layers and head only",250,11.64
+M,"J, top 4 layers and head only",275,11.76
+M,"J, top 4 layers and head only",300,11.71
+N,J without the ASCII-digit training clips,0,11.41
+N,J without the ASCII-digit training clips,25,12.44
+N,J without the ASCII-digit training clips,50,14.33
+N,J without the ASCII-digit training clips,75,12.43
+N,J without the ASCII-digit training clips,100,12.48
+N,J without the ASCII-digit training clips,125,12.34
+N,J without the ASCII-digit training clips,150,12.42
+N,J without the ASCII-digit training clips,175,12.04
+N,J without the ASCII-digit training clips,200,12.14
+N,J without the ASCII-digit training clips,225,11.76
+N,J without the ASCII-digit training clips,250,11.69
+N,J without the ASCII-digit training clips,275,11.64
+N,J without the ASCII-digit training clips,300,11.6
+default,"J at lr 1e-6 (the default), through the CLI",0,11.41
+default,"J at lr 1e-6 (the default), through the CLI",25,11.5
+default,"J at lr 1e-6 (the default), through the CLI",50,11.46
+default,"J at lr 1e-6 (the default), through the CLI",75,11.48
+default,"J at lr 1e-6 (the default), through the CLI",100,11.48
+default,"J at lr 1e-6 (the default), through the CLI",125,11.45
+default,"J at lr 1e-6 (the default), through the CLI",150,11.47
+default,"J at lr 1e-6 (the default), through the CLI",175,11.45
+default,"J at lr 1e-6 (the default), through the CLI",200,11.48
+default,"J at lr 1e-6 (the default), through the CLI",225,11.48
+default,"J at lr 1e-6 (the default), through the CLI",250,11.5
+default,"J at lr 1e-6 (the default), through the CLI",275,11.44
+default,"J at lr 1e-6 (the default), through the CLI",300,11.4

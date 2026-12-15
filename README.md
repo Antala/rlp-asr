@@ -130,7 +130,9 @@ A recording is excluded, and counted under the first reason that applies, when:
 - `audio_outside_audio_dir`: its audio is not directly under `audio/` in the export.
 - `audio_missing`: its audio is not in the export.
 
-The import fails, and writes nothing to the output directory, if the export is not a readable zip, a JSONL row is not valid JSON or lacks a required field or has one of the wrong type (the error names the file and line), any audio cannot be decoded, or any zip member is larger than 20 MB (JSONL) or 50 MB (anything else) uncompressed or inflates more than 100-fold. The dataset is written into a hidden sibling directory and renamed into place only once complete.
+Each `speakers.jsonl` row carries `speaker`, `variety`, `scopes`, `consent_audio`, `consented_on`, `consent_version` and `withdrawn`. `consent_version` is the version of the language pack's consent explanation the speaker heard: 1 to 64 characters, or null for a speaker registered before the app recorded it. A row from an older export may leave it out, which reads as null. It describes a speaker, not a recording, so it never goes into `metadata.jsonl`, a model card or anything else published.
+
+The import fails, and writes nothing to the output directory, if the export is not a readable zip, a JSONL row is not valid JSON or lacks a required field or has one of the wrong type, or a `consent_version` that is empty or over 64 characters (the error names the file and line), any audio cannot be decoded, or any zip member is larger than 20 MB (JSONL) or 50 MB (anything else) uncompressed or inflates more than 100-fold. The dataset is written into a hidden sibling directory and renamed into place only once complete.
 
 ### `split`
 

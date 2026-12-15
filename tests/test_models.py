@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from rlp_asr.models import MODELS, ModelSpec, fetch_model, model_files
+from rlp_asr.models import MODELS, ModelSpec, fetch_model, model_directory_files, model_files
 
 
 def make_archive(path: Path, directory: str) -> None:
@@ -61,3 +61,15 @@ def test_fetch_sets_a_network_timeout(spec, tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     fetch_model(spec, tmp_path / "cache")
     assert timeouts and timeouts[0] is not None
+
+
+def test_model_directory_files_are_the_int8_model_and_tokens(tmp_path):
+    (tmp_path / "model.int8.onnx").write_bytes(b"onnx")
+    (tmp_path / "tokens.txt").write_text("a 0\n")
+    assert model_directory_files(tmp_path) == (tmp_path / "model.int8.onnx", tmp_path / "tokens.txt")
+
+
+def test_model_directory_files_name_what_is_missing(tmp_path):
+    (tmp_path / "tokens.txt").write_text("a 0\n")
+    with pytest.raises(FileNotFoundError, match="model.int8.onnx"):
+        model_directory_files(tmp_path)

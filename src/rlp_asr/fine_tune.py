@@ -21,6 +21,7 @@ from rlp_asr.split import digest_rows
 
 VOCABULARY_FILE = "vocab.json"
 TRAINING_FILE = "training.json"
+SPEAKERS_FILE = "speakers.txt"
 SEED = 0
 # The convolutional front end needs 400 samples, 25 ms, to produce a single frame.
 MIN_CLIP_SAMPLES = 400
@@ -193,10 +194,34 @@ def base_training(base: str) -> list[str]:
     return [record["train_split_sha256"], *record["base_training"]]
 
 
-def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> dict:
-    """Check the training split against the base, train, and write `training.json` beside the checkpoint.
+def read_speakers(path: Path) -> set[str]:
+    return set(path.read_text(encoding="utf-8").splitlines())
 
-    Returns the training record, which names the base and the split's digest but no speaker, recording or text.
+
+def split_speakers(rows: list[dict]) -> set[str]:
+    """The speaker of every clip; a clip without one is refused, as the model could not be traced to it."""
+    missing = [row["file_name"] for row in rows if not isinstance(row.get("speaker"), str) or not row["speaker"]]
+    if missing:
+        raise ValueError(f"{len(missing)} clip(s) have no speaker: {', '.join(missing)}")
+    return {row["speaker"] for row in rows}
+
+
+def base_speakers(base: str) -> set[str]:
+    """The speakers behind a base; empty for a base that no run here produced."""
+    directory = Path(base)
+    if not (directory / TRAINING_FILE).is_file():
+        return set()
+    if not (directory / SPEAKERS_FILE).is_file():
+        raise ValueError(f"--base {base} has a {TRAINING_FILE} but no {SPEAKERS_FILE}, so a model built on it could not "
+                         "be traced to its speakers")
+    return read_speakers(directory / SPEAKERS_FILE)
+
+
+def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> dict:
+    """Check the training split against the base, train, and write `training.json` and `speakers.txt` beside the checkpoint.
+
+    `speakers.txt` lists the split's speakers and those behind a base run. Returns the training record, which names the
+    base and the split's digest but no speaker, recording or text.
     """
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     if out.exists() and any(out.iterdir()):
@@ -206,6 +231,7 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
     if not rows:
         raise ValueError(f"{train_split} has no clips")
     vocabulary, revision = base_vocabulary(base)
+    speakers = split_speakers(rows) | (base_speakers(base) if revision is None else set())
     labels = encode_texts(rows, vocabulary)
     clips = [Clip(samples, clip_labels) for samples, clip_labels in zip(load_samples(dataset, rows), labels)]
     digest = digest_rows(dataset, rows)
@@ -229,4 +255,5 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings) -> di
         "base_training": lineage,
     }
     (out / TRAINING_FILE).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    (out / SPEAKERS_FILE).write_text("".join(f"{speaker}\n" for speaker in sorted(speakers)), encoding="utf-8")
     return record

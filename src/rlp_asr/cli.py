@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from rlp_asr.fine_tune import Settings, fine_tune
 from rlp_asr.import_export import import_export
 from rlp_asr.model_check import check_model
 from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_files, model_files
@@ -175,6 +176,15 @@ def run_split(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def run_fine_tune(arguments: argparse.Namespace) -> int:
+    settings = Settings(steps=arguments.steps, learning_rate=arguments.lr, batch_seconds=arguments.batch_seconds,
+                        accumulate=arguments.accumulate, device=arguments.device)
+    record = fine_tune(arguments.train_split, arguments.base, arguments.out, settings)
+    print(f"trained {record['steps']} step(s) on {record['device']} in {record['seconds']:.1f} s, "
+          f"final loss {record['final_loss']:.4f}")
+    return 0
+
+
 def fraction(text: str) -> float:
     message = f"{text!r} is not a fraction between 0 and 1"
     try:
@@ -182,6 +192,17 @@ def fraction(text: str) -> float:
     except ValueError:
         raise argparse.ArgumentTypeError(message) from None
     if not 0 < value < 1:
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
+def count(text: str) -> int:
+    message = f"{text!r} is not a whole number of 1 or more"
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(message) from None
+    if value < 1:
         raise argparse.ArgumentTypeError(message)
     return value
 
@@ -236,6 +257,18 @@ def build_parser() -> argparse.ArgumentParser:
     split.add_argument("dataset", type=Path, help="a directory holding metadata.jsonl")
     split.add_argument("--test-fraction", type=fraction, default=0.2, help="share of speakers held out for testing")
     split.set_defaults(run=run_split)
+
+    tuner = commands.add_parser("fine-tune", help="fine-tune an Omnilingual CTC model on a training split (train extra)")
+    tuner.add_argument("train_split", type=Path, help="a train.jsonl that `split` wrote beside metadata.jsonl")
+    tuner.add_argument("--base", required=True, help="a Hugging Face model id, such as hf-audio/omniasr-ctc-300m-v2, or a "
+                                                     "local checkpoint directory")
+    tuner.add_argument("--out", type=Path, required=True, help="a new or empty directory for the checkpoint and training.json")
+    tuner.add_argument("--steps", type=count, required=True, help="optimiser steps")
+    tuner.add_argument("--lr", type=float, default=1e-5, help="AdamW learning rate")
+    tuner.add_argument("--batch-seconds", type=float, default=60.0, help="padded audio per batch, in seconds")
+    tuner.add_argument("--accumulate", type=count, default=1, help="batches per optimiser step")
+    tuner.add_argument("--device", choices=["auto", "mps", "cuda", "cpu"], default="auto")
+    tuner.set_defaults(run=run_fine_tune)
     return parser
 
 

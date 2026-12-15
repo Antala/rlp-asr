@@ -11,7 +11,6 @@ from rlp_asr.transcribe import SherpaOnnxRecogniser
 
 def check_model(directory: Path, threads: int = 1) -> str:
     """The model's transcript of a generated 1 s tone; raises if a file is missing or the model does not load."""
-    # TODO: compare the model's output dimension with tokens.txt once export (step 5 of #5) has onnx to read it.
     model, tokens = model_directory_files(directory)
     try:
         recogniser = SherpaOnnxRecogniser(model, tokens, threads)

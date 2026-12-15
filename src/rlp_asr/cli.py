@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from rlp_asr.export import export
 from rlp_asr.fine_tune import Settings, fine_tune
 from rlp_asr.import_export import import_export
 from rlp_asr.model_check import check_model
@@ -185,6 +186,14 @@ def run_fine_tune(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def run_export(arguments: argparse.Namespace) -> int:
+    tokens = export(arguments.run_directory, arguments.out)
+    print(f"exported {tokens} tokens to {arguments.out}")
+    transcript = check_model(arguments.out, arguments.threads)
+    print(f"decoded a generated 1 s tone: {transcript!r}")
+    return 0
+
+
 def fraction(text: str) -> float:
     message = f"{text!r} is not a fraction between 0 and 1"
     try:
@@ -269,6 +278,12 @@ def build_parser() -> argparse.ArgumentParser:
     tuner.add_argument("--accumulate", type=count, default=1, help="batches per optimiser step")
     tuner.add_argument("--device", choices=["auto", "mps", "cuda", "cpu"], default="auto")
     tuner.set_defaults(run=run_fine_tune)
+
+    exporter = commands.add_parser("export", help="export a fine-tune run to the int8 ONNX model the app loads (train extra)")
+    exporter.add_argument("run_directory", metavar="run", type=Path, help="a directory that `fine-tune` wrote")
+    exporter.add_argument("--out", type=Path, required=True, help="a new or empty directory for model.int8.onnx and tokens.txt")
+    exporter.add_argument("--threads", type=int, default=4, help="threads for the decode check")
+    exporter.set_defaults(run=run_export)
     return parser
 
 

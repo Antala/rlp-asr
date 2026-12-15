@@ -27,6 +27,7 @@ def write_export(directory: Path) -> Path:
     (directory / "model.int8.onnx").write_bytes(b"stand-in model")
     (directory / "tokens.txt").write_text("<s> 0\n", encoding="utf-8")
     (directory / "training.json").write_text(json.dumps(TRAINING), encoding="utf-8")
+    (directory / "speakers.txt").write_text("spk-000001\nspk-000002\n", encoding="utf-8")
     return directory
 
 
@@ -105,9 +106,15 @@ def test_model_card_records_training_comparison_approval_licence_and_day(tmp_pat
     assert str(tmp_path) not in card
 
 
+def test_release_copies_the_exports_training_record_and_speakers_so_trained_on_can_trace_it(tmp_path):
+    assert main(release_arguments(tmp_path)) == 0
+    assert json.loads((tmp_path / "release" / "training.json").read_text(encoding="utf-8")) == TRAINING
+    assert (tmp_path / "release" / "speakers.txt").read_text(encoding="utf-8") == "spk-000001\nspk-000002\n"
+
+
 def test_release_writes_no_local_path(tmp_path):
     assert main(release_arguments(tmp_path)) == 0
-    for name in ("asr-model.json", "MODEL_CARD.md"):
+    for name in ("asr-model.json", "MODEL_CARD.md", "training.json"):
         written = (tmp_path / "release" / name).read_text(encoding="utf-8")
         assert str(tmp_path) not in written and "exports/" not in written
 
@@ -157,7 +164,7 @@ def test_release_refuses_a_comparison_whose_candidate_is_not_this_export(tmp_pat
     assert not (tmp_path / "release").exists()
 
 
-@pytest.mark.parametrize("missing", ["model.int8.onnx", "tokens.txt", "training.json"])
+@pytest.mark.parametrize("missing", ["model.int8.onnx", "tokens.txt", "training.json", "speakers.txt"])
 def test_release_refuses_an_export_missing_a_file(tmp_path, capsys, missing):
     arguments = release_arguments(tmp_path)
     (tmp_path / "exports" / "2026-12" / missing).unlink()

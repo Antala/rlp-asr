@@ -153,9 +153,54 @@ def test_fine_tune_refuses_counts_below_one(option):
         build_parser().parse_args([*arguments, option, "0"])
 
 
-def test_fine_tune_records_the_training_splits_of_a_base_built_by_earlier_runs(tmp_path, fake_train):
-    base = write_base(tmp_path / "base")
+def write_base_run(directory: Path, speakers: list[str]) -> Path:
+    """A base that an earlier run produced: its vocabulary, training record and speaker list."""
+    base = write_base(directory)
     (base / "training.json").write_text(json.dumps({"train_split_sha256": "b" * 64, "base_training": ["a" * 64]}))
+    (base / "speakers.txt").write_text("".join(f"{speaker}\n" for speaker in speakers), encoding="utf-8")
+    return base
+
+
+def test_fine_tune_lists_the_splits_speakers_sorted_and_once_each(tmp_path, fake_train):
+    train_split = write_train_split(tmp_path / "d")
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out", str(out),
+                 "--steps", "1"]) == 0
+    speakers = sorted({json.loads(line)["speaker"] for line in train_split.read_text(encoding="utf-8").splitlines()})
+    assert (out / "speakers.txt").read_text(encoding="utf-8") == "".join(f"{speaker}\n" for speaker in speakers)
+
+
+def test_fine_tune_lists_the_speakers_behind_a_base_built_by_an_earlier_run(tmp_path, fake_train):
+    train_split = write_train_split(tmp_path / "d")
+    base = write_base_run(tmp_path / "base", ["spk-earlier", SPEAKERS[0]])
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(out), "--steps", "1"]) == 0
+    split_speakers = {json.loads(line)["speaker"] for line in train_split.read_text(encoding="utf-8").splitlines()}
+    assert (out / "speakers.txt").read_text(encoding="utf-8").splitlines() == sorted(
+        split_speakers | {"spk-earlier", SPEAKERS[0]})
+
+
+def test_fine_tune_refuses_a_base_run_with_no_speaker_list(tmp_path, fake_train, capsys):
+    base = write_base_run(tmp_path / "base", [])
+    (base / "speakers.txt").unlink()
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(write_train_split(tmp_path / "d")), "--base", str(base), "--out", str(out),
+                 "--steps", "1"]) == 1
+    assert "speakers.txt" in capsys.readouterr().err
+    assert not fake_train and not out.exists()
+
+
+def test_fine_tune_refuses_a_clip_with_no_speaker(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    rewrite_rows(train_split, lambda rows: rows[0].pop("speaker"))
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out",
+                 str(tmp_path / "run"), "--steps", "1"]) == 1
+    assert "speaker" in capsys.readouterr().err
+    assert not fake_train
+
+
+def test_fine_tune_records_the_training_splits_of_a_base_built_by_earlier_runs(tmp_path, fake_train):
+    base = write_base_run(tmp_path / "base", [])
     out = tmp_path / "run"
     assert main(["fine-tune", str(write_train_split(tmp_path / "d")), "--base", str(base), "--out", str(out), "--steps", "1"]) == 0
     assert json.loads((out / "training.json").read_text())["base_training"] == ["b" * 64, "a" * 64]

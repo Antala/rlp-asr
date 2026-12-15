@@ -15,6 +15,7 @@ from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_f
 from rlp_asr.release import Release, release
 from rlp_asr.scoring import ScoreResult, score_pairs
 from rlp_asr.split import dataset_digest, digest_rows, file_sha256, split_dataset
+from rlp_asr.trace import datasets_holding, models_trained_on
 from rlp_asr.transcribe import (Recogniser, SherpaOnnxRecogniser, collect_audio_items, manifest_items,
                                 transcribe_items)
 
@@ -214,6 +215,21 @@ def run_release(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def run_trained_on(arguments: argparse.Namespace) -> int:
+    models = models_trained_on(arguments.speaker, arguments.models)
+    if arguments.datasets:
+        datasets = datasets_holding(arguments.speaker, arguments.datasets)
+        for dataset in datasets:
+            print(f"dataset holding them: {dataset}")
+        if not datasets:
+            print("no dataset here holds this speaker")
+    for model in models:
+        print(f"model trained on them: {model}")
+    if not models:
+        print("no model here was trained on this speaker")
+    return 0
+
+
 def fraction(text: str) -> float:
     message = f"{text!r} is not a fraction between 0 and 1"
     try:
@@ -320,6 +336,14 @@ def build_parser() -> argparse.ArgumentParser:
     releaser.add_argument("--approved-by", required=True, help="the approver, by role or by a name they agreed to")
     releaser.add_argument("--out", type=Path, required=True, help="a new or empty directory for the entry and card")
     releaser.set_defaults(run=run_release)
+
+    tracer = commands.add_parser("trained-on", help="list the models trained on a speaker and the datasets holding them")
+    tracer.add_argument("speaker", help="the speaker id, as in metadata.jsonl")
+    tracer.add_argument("--models", type=Path, nargs="+", required=True,
+                        help="run, export and release directories, or directories searched for them")
+    tracer.add_argument("--datasets", type=Path, nargs="+",
+                        help="dataset directories, or directories searched for them, to list those still holding the speaker")
+    tracer.set_defaults(run=run_trained_on)
     return parser
 
 

@@ -6,12 +6,13 @@ Nothing is uploaded: publishing the files and adding the entry to the app's pack
 import json
 import math
 import re
+import shutil
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from rlp_asr.export import MODEL_FILE, TOKENS_FILE
-from rlp_asr.fine_tune import TRAINING_FILE
+from rlp_asr.fine_tune import SPEAKERS_FILE, TRAINING_FILE
 from rlp_asr.models import MODELS
 from rlp_asr.split import file_sha256
 
@@ -109,8 +110,11 @@ Scored by `rlp-asr compare` on a held-out test split of {comparison['clips']} cl
 
 
 def release(export: Path, comparison: dict, out: Path, details: Release) -> dict:
-    """Write `asr-model.json` and `MODEL_CARD.md` into `out`; returns the pack entry."""
-    missing = [name for name in (MODEL_FILE, TOKENS_FILE, TRAINING_FILE) if not (export / name).is_file()]
+    """Write `asr-model.json`, `MODEL_CARD.md` and copies of the export's `training.json` and `speakers.txt` into `out`.
+
+    Returns the pack entry.
+    """
+    missing = [name for name in (MODEL_FILE, TOKENS_FILE, TRAINING_FILE, SPEAKERS_FILE) if not (export / name).is_file()]
     if missing:
         raise FileNotFoundError(f"{export} is not an export: it has no {' or '.join(missing)}")
     if out.exists() and any(out.iterdir()):
@@ -125,4 +129,6 @@ def release(export: Path, comparison: dict, out: Path, details: Release) -> dict
     out.mkdir(parents=True, exist_ok=True)
     (out / ENTRY_FILE).write_text(json.dumps(entry, indent=2) + "\n", encoding="utf-8")
     (out / CARD_FILE).write_text(model_card(entry, training, comparison, details), encoding="utf-8")
+    for name in (TRAINING_FILE, SPEAKERS_FILE):
+        shutil.copyfile(export / name, out / name)
     return entry

@@ -162,9 +162,21 @@ A speaker who withdraws is removed everywhere. The server deletes them once the 
 
    The withdrawn speaker's two recordings are gone: the server deleted them, so the snapshot lists the speaker only as withdrawn. `consent_withdrawn` counts recordings of a withdrawn speaker that a zip still holds, which a snapshot or export from current software never does.
 
-2. **Delete every older dataset and zip** that holds the speaker: here `datasets/2026-12-01` and `snapshot-2026-12-01.zip`. Delete anything made from them too, such as transcription and score files (section 6), training runs (`runs/…`), and copies on backup drives. Empty the bin afterwards.
+2. **Find every model trained on them, and every dataset that holds them**, before deleting anything:
 
-3. **Mark each old snapshot destroyed** on the server's dashboard, under Snapshots, which needs the data-steward role. The Withdrawals page shows each withdrawal's progress, and counts the snapshots taken before it as done only once you have marked them. Do this only once the files are really gone.
+   ```sh
+   uv run rlp-asr trained-on <speaker id> --models runs exports release --datasets datasets
+   ```
+
+   It lists each dataset that still holds the speaker, and each training run, export and release trained on them, including a model built on such a model. See [`trained-on`](../README.md#trained-on).
+   TODO(community): what happens to a released model trained on a speaker who withdraws.
+
+   Keep each release's `training.json` and `speakers.txt` for as long as its model is in use, and never publish them. A downloaded model cannot be recalled, so a later withdrawal must still be traced to it, and the datasets it was trained on will be gone by then.
+   TODO(community): whether a withdrawn speaker's id may stay in a release's `speakers.txt` for that purpose.
+
+3. **Delete every older dataset and zip** that holds the speaker: here `datasets/2026-12-01` and `snapshot-2026-12-01.zip`. Delete anything made from them too, such as transcription and score files (section 6), training runs and exports that `trained-on` listed, and copies on backup drives. Empty the bin afterwards.
+
+4. **Mark each old snapshot destroyed** on the server's dashboard, under Snapshots, which needs the data-steward role. The Withdrawals page shows each withdrawal's progress, and counts the snapshots taken before it as done only once you have marked them. Do this only once the files are really gone.
 
 An export from a phone is not on the dashboard's register. Delete it the same way, and note in your own record that you did.
 

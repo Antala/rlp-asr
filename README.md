@@ -23,7 +23,7 @@ uv sync
 
 The optional MMS backend needs `uv sync --extra mms`. It pulls in PyTorch and transformers. See [Licences](#licences) before using it.
 
-`fine-tune` needs `uv sync --extra train`, which adds PyTorch and transformers, about 760 MB. Every other command runs without it.
+`fine-tune` and `export` need `uv sync --extra train`, which adds PyTorch, transformers and onnxruntime, about 810 MB. Every other command runs without it.
 
 ## Commands
 
@@ -200,6 +200,26 @@ trained 10 step(s) on mps in 8.6 s, final loss 4.3883
 
 Measured on an M4 Max (MPS), base `hf-audio/omniasr-ctc-300m-v2`, generated 4–8 s clips in batches of up to 32 s: 0.53 s a step after the first, which took 3.8 s. The output above is from that run, less the model's loading messages.
 
+### `export`
+
+Exports a fine-tune run to the int8 model the app and `transcribe --model-dir` load, then checks it as `check-model` does. Needs `uv sync --extra train`.
+
+```sh
+uv run rlp-asr export runs/2026-12 --out exports/2026-12
+```
+
+```text
+exported 10288 tokens to exports/2026-12
+decoded a generated 1 s tone: ''
+```
+
+- The run must be a directory that `fine-tune` wrote, holding `config.json`, `vocab.json` and `training.json`. An `--out` directory that is not empty is refused.
+- The model is exported as sherpa-onnx exports Omnilingual CTC: raw 16 kHz samples in, one row of logits per 20 ms frame out, ONNX opset 14, with MatMul weights dynamically quantised to 8 bits. The model takes samples as they are; sherpa-onnx normalises each clip at runtime, as the feature extractor did in training.
+- `--out` receives `model.int8.onnx`, `tokens.txt` (each token and its id, in id order, from the run's `vocab.json`) and a copy of the run's `training.json`, so an export can be traced to the splits it was trained on. Delete an export as you would its run when a speaker withdraws.
+- The command fails if the model's output size differs from the number of tokens, or if the result does not load and decode in sherpa-onnx.
+
+Measured on an M4 Max: exporting stock `hf-audio/omniasr-ctc-300m-v2` took 10 s. Its `tokens.txt` is byte-identical to sherpa-onnx's v2 release, and its transcripts of that release's four `test_wavs` equal the release model's.
+
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:
@@ -226,5 +246,5 @@ Never commit audio, exports, datasets or models; `.gitignore` excludes them. Tes
 ```sh
 make test         # pytest
 make coverage     # pytest with coverage; fails under 80 %
-make test-train   # fine-tunes a tiny random model on CPU in seconds; needs the train extra
+make test-train   # fine-tunes and exports a tiny random model on CPU in seconds; needs the train extra
 ```

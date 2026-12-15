@@ -52,7 +52,7 @@ The data arrives as a zip in one of two ways. Both hold the same files in the sa
 rlp-backend snapshot --out snapshot-2026-12-01.zip
 ```
 
-It holds every speaker the server knows, every recording whose audio has arrived, the checks of those recordings, and spoken consent. A withdrawn speaker appears only as a row saying they withdrew. The server records each snapshot in its register on the dashboard, with the speakers it holds, so a later withdrawal can tell you which snapshots to destroy.
+It holds every speaker the server knows, every recording whose audio has arrived, the checks of those recordings, and spoken consent. A withdrawn speaker appears only as a row saying they withdrew. The server records each snapshot in its register on the dashboard, so the dashboard's Withdrawals page can show how many snapshots still hold a withdrawn speaker. It does not yet say which, so treat every snapshot taken on or before the withdrawal day and not yet destroyed as holding them.
 
 **An export from a phone.** On the phone, Export hands a zip to the share sheet, from which it can be saved to Files or passed to you. An export holds every speaker on that phone who has not withdrawn, **including speakers who agreed only to the phrasebook**. `import-export` leaves those out of a dataset, but the zip itself still holds their voices.
 
@@ -145,9 +145,9 @@ Ask for a fresh snapshot or export. If that fails the same way, report the error
 
 ## 5. When a speaker withdraws
 
-A speaker who withdraws is removed everywhere. On the phone and the server that happens at once. Your copies are your job.
+A speaker who withdraws is removed everywhere. The server deletes them once the withdrawal reaches it: a withdrawal made on a phone arrives the next time that phone is online. Your copies are your job.
 
-1. **Take a new snapshot** from the server (or a new export from the phone), and import it into a new folder:
+1. **Check the speaker is listed** on the dashboard's Withdrawals page, then **take a new snapshot** from the server (or a new export from the phone), and import it into a new folder:
 
    ```sh
    uv run rlp-asr import-export snapshot-2026-12-15.zip datasets/2026-12-15

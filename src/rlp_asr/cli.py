@@ -12,7 +12,7 @@ from rlp_asr.import_export import import_export
 from rlp_asr.model_check import check_model
 from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_files, model_files
 from rlp_asr.scoring import ScoreResult, score_pairs
-from rlp_asr.split import dataset_digest, digest_rows, split_dataset
+from rlp_asr.split import dataset_digest, digest_rows, file_sha256, split_dataset
 from rlp_asr.transcribe import (Recogniser, SherpaOnnxRecogniser, collect_audio_items, manifest_items,
                                 transcribe_items)
 
@@ -59,6 +59,14 @@ def model_label(source: str) -> str:
     if source in MODELS or source == MMS_MODEL:
         return source
     return Path(source).resolve().name
+
+
+def model_sha256(source: str) -> str | None:
+    """A model directory's model.int8.onnx SHA-256, which ties a comparison to one export; None for a registry model."""
+    if source in MODELS or source == MMS_MODEL:
+        return None
+    model, _ = model_directory_files(Path(source))
+    return file_sha256(model)
 
 
 def run_transcribe(arguments: argparse.Namespace) -> int:
@@ -141,7 +149,8 @@ def run_compare(arguments: argparse.Namespace) -> int:
     for role, source in (("baseline", arguments.baseline), ("candidate", arguments.candidate)):
         recogniser = load_recogniser(source, arguments.cache, arguments.threads)
         result = score_model(test_split, references, recogniser)
-        scores[role] = {"model": model_label(source), "character_error_rate": result.character_error_rate,
+        scores[role] = {"model": model_label(source), "model_sha256": model_sha256(source),
+                        "character_error_rate": result.character_error_rate,
                         "word_error_rate": result.word_error_rate}
     comparison = {
         "clips": len(references),

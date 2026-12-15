@@ -22,4 +22,5 @@ runs/
 *.m4a
 *.zip
 exports/
+release/
 datasets/

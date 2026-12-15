@@ -10,6 +10,7 @@ This repository covers:
 ## Documentation
 
 - [Data steward's guide](docs/data-steward-guide.md): receive a snapshot or export, keep it safe, import it, handle a withdrawal, and score a model, step by step.
+- [Training guide](docs/training-guide.md): fine-tune a model on a dataset, compare it with the current one, release it once approved and offer it to phones, and trace a withdrawn speaker to every model trained on them.
 
 The rest of this README is the command reference.
 
@@ -195,8 +196,9 @@ trained 10 step(s) on mps in 8.6 s, final loss 4.3883
   - an `--out` directory that is not empty.
 - Every weight is trained with AdamW at a constant `--lr` (default 1e-5). Clips are batched by similar length so that each batch holds at most `--batch-seconds` of padded audio (default 60); `--accumulate` batches make one step (default 1). `--steps` has no default.
 - `--device` is `auto` (CUDA, then Apple MPS, then CPU) or one of `cuda`, `mps`, `cpu`.
+- `--max-memory-gb` caps the memory training may use on MPS or CUDA, in GB (10^9 bytes). The default is half of what the device can use, at most 32 GB, so the computer stays usable. A CPU cannot be capped this way, so on `cpu` the option has no effect. If a batch needs more than the cap, the command stops with one `error:` line and writes nothing; use a smaller `--batch-seconds`. On MPS the device's memory is Metal's recommended working set, about 107.5 GB on a 128 GB Mac.
 - Training prints only step, loss and time.
-- `--out` receives the checkpoint (`model.safetensors`, `config.json`), the base's `vocab.json`, and `training.json`: the base and its revision, the training split's digest (computed as `split` computes the dataset digest), the clip count and hours, the settings, the device and the timing, and `base_training`: when the base is an earlier run, that run's training split digest followed by its own `base_training`, so every split behind a model can be traced. It holds no speaker, recording or text. `--out` also receives `speakers.txt`: the speaker id of every clip in the split and, when the base is an earlier run, every id in that run's `speakers.txt`, one per line, sorted. [`trained-on`](#trained-on) reads it. A clip without a speaker is refused, and so is a base run without a `speakers.txt`. A run is derived from every speaker in the split: delete it as you would the dataset when one withdraws.
+- `--out` receives the checkpoint (`model.safetensors`, `config.json`), the base's `vocab.json`, and `training.json`: the base and its revision, the training split's digest (computed as `split` computes the dataset digest), the clip count and hours, the settings, the device, the memory cap applied (`max_memory_gb`, null on CPU) and the timing, and `base_training`: when the base is an earlier run, that run's training split digest followed by its own `base_training`, so every split behind a model can be traced. It holds no speaker, recording or text. `--out` also receives `speakers.txt`: the speaker id of every clip in the split and, when the base is an earlier run, every id in that run's `speakers.txt`, one per line, sorted. [`trained-on`](#trained-on) reads it. A clip without a speaker is refused, and so is a base run without a `speakers.txt`. A run is derived from every speaker in the split: delete it as you would the dataset when one withdraws.
 
 Measured on an M4 Max (MPS), base `hf-audio/omniasr-ctc-300m-v2`, generated 4–8 s clips in batches of up to 32 s: 0.53 s a step after the first, which took 3.8 s. The output above is from that run, less the model's loading messages.
 

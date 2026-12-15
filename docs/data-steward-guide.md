@@ -38,7 +38,8 @@ uv run rlp-asr --help
 ```
 
 ```text
-usage: rlp-asr [-h] {fetch-model,transcribe,score,import-export,split} ...
+usage: rlp-asr [-h]
+               {fetch-model,transcribe,check-model,score,compare,import-export,split,fine-tune,export,release,trained-on} ...
 …
 ```
 
@@ -168,7 +169,7 @@ A speaker who withdraws is removed everywhere. The server deletes them once the 
    uv run rlp-asr trained-on <speaker id> --models runs exports release --datasets datasets
    ```
 
-   It lists each dataset that still holds the speaker, and each training run, export and release trained on them, including a model built on such a model. See [`trained-on`](../README.md#trained-on).
+   It lists each dataset that still holds the speaker, and each training run, export and release trained on them, including a model built on such a model. See [`trained-on`](../README.md#trained-on), and [when a speaker withdraws](training-guide.md#when-a-speaker-withdraws) in the training guide for what to delete and what to keep.
    TODO(community): what happens to a released model trained on a speaker who withdraws.
 
    Keep each release's `training.json` and `speakers.txt` for as long as its model is in use, and never publish them. A downloaded model cannot be recalled, so a later withdrawal must still be traced to it, and the datasets it was trained on will be gone by then.
@@ -234,7 +235,7 @@ uv run rlp-asr split datasets/2026-12-15 --test-fraction 0.2
 
 This writes `train.jsonl` and `test.jsonl` inside the dataset folder, so they are deleted with it when someone withdraws. A speaker stays on the same side in every later dataset. The command prints the clips and hours on each side, and a dataset digest: a fingerprint that changes if any recording or text changes, used to record which recordings a model was trained on. Run `transcribe` and `score` on `test.jsonl` to measure a model on the held-out speakers only.
 
-To train a model on `train.jsonl`, see [`fine-tune`](../README.md#fine-tune) in the README.
+To train a model on `train.jsonl` and offer it to phones, see the [training guide](training-guide.md).
 
 ## What the tool does not do yet
 

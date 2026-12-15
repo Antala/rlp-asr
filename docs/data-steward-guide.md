@@ -162,7 +162,7 @@ A speaker who withdraws is removed everywhere. The server deletes them once the 
 
    The withdrawn speaker's two recordings are gone: the server deleted them, so the snapshot lists the speaker only as withdrawn. `consent_withdrawn` counts recordings of a withdrawn speaker that a zip still holds, which a snapshot or export from current software never does.
 
-2. **Delete every older dataset and zip** that holds the speaker: here `datasets/2026-12-01` and `snapshot-2026-12-01.zip`. Delete anything made from them too, such as transcription and score files (section 6), and copies on backup drives. Empty the bin afterwards.
+2. **Delete every older dataset and zip** that holds the speaker: here `datasets/2026-12-01` and `snapshot-2026-12-01.zip`. Delete anything made from them too, such as transcription and score files (section 6), training runs (`runs/…`), and copies on backup drives. Empty the bin afterwards.
 
 3. **Mark each old snapshot destroyed** on the server's dashboard, under Snapshots, which needs the data-steward role. The Withdrawals page shows each withdrawal's progress, and counts the snapshots taken before it as done only once you have marked them. Do this only once the files are really gone.
 
@@ -222,8 +222,9 @@ uv run rlp-asr split datasets/2026-12-15 --test-fraction 0.2
 
 This writes `train.jsonl` and `test.jsonl` inside the dataset folder, so they are deleted with it when someone withdraws. A speaker stays on the same side in every later dataset. The command prints the clips and hours on each side, and a dataset digest: a fingerprint that changes if any recording or text changes, used to record which recordings a model was trained on. Run `transcribe` and `score` on `test.jsonl` to measure a model on the held-out speakers only.
 
+To train a model on `train.jsonl`, see [`fine-tune`](../README.md#fine-tune) in the README.
+
 ## What the tool does not do yet
 
-- **Fine-tuning.** `rlp-asr` builds training datasets and measures existing models, but cannot yet train a model on your dataset.
 - **Splitting long recordings.** Clips of 40 seconds or more must be split before they can be transcribed.
 - **Tracking your copies.** It does not know which datasets, zips or score files you hold. Keep your own record so that a withdrawal reaches all of them.

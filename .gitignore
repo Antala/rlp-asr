@@ -11,6 +11,8 @@ build/
 
 # Models, audio and app exports never belong in the repository.
 models/
+runs/
+*.safetensors
 *.onnx
 *.tar.bz2
 *.wav

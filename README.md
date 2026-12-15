@@ -148,6 +148,26 @@ dataset sha256: 6c8ca575fd0fdf695d916817845683a605e938cdcdc80a34ec5d73cc54c75a00
 - The command refuses, writing nothing, if either side would be empty.
 - The dataset digest is a SHA-256 over the sorted metadata rows and each audio file's SHA-256. It changes if any row or any byte of audio changes, so it names exactly which recordings a model was trained or tested on. The output names no speaker.
 
+### `compare`
+
+Scores a baseline and a candidate model on the same held-out test split, such as the stock model against a fine-tune:
+
+```sh
+uv run rlp-asr compare datasets/2026-12/test.jsonl --baseline omnilingual-300m-int8 --candidate exports/my-model --output comparison.json
+```
+
+```text
+baseline omnilingual-300m-int8 (6 clips)	CER 100.00%	WER 100.00%
+candidate my-model (6 clips)	CER 100.00%	WER 100.00%
+```
+
+That output is from a generated test split of tones, which a model hears as silence.
+
+- `--baseline` and `--candidate` each take a registry model name or a local model directory, as `transcribe` takes `--model` and `--model-dir`.
+- The test split must be the `test.jsonl` that `split` wrote, beside its dataset's `metadata.jsonl`.
+- Clips are scored as `score` scores them, punctuation removed. If either model refuses any clip, the command fails and writes nothing, so both rates always cover the same clips.
+- `comparison.json` holds the clip count, each model's overall CER and WER, the candidate's rates minus the baseline's (negative is better), the test split's digest and the whole dataset's digest. Both digests are computed as `split` computes the dataset digest. It names a model directory by its own name and holds no speaker, recording or text.
+
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:

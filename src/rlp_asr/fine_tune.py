@@ -29,6 +29,9 @@ SEED = 0
 MIN_CLIP_SAMPLES = 400
 # The most a default run takes, so the rest of the computer stays usable.
 DEFAULT_MAX_MEMORY_GB = 32.0
+# Train with every dropout and layerdrop off: the Hugging Face config's hidden dropout of 0.1, which upstream's own
+# fine-tuning sets to 0, more than doubled the stock model's loss on FLEURS Burmese (docs/training-guide.md).
+DROPOUT = 0.0
 # The Omnilingual vocabulary's blank, padding, end and unknown tokens, none of which is text.
 SPECIAL_TOKENS = frozenset({"<s>", "<pad>", "</s>", "<unk>"})
 
@@ -42,6 +45,8 @@ class Settings:
     device: str
     max_memory_gb: float | None = None
     eval_every: int | None = None
+    warmup_fraction: float = 0.1
+    freeze_feature_encoder: bool = True
 
 
 @dataclass(frozen=True)
@@ -202,6 +207,14 @@ def ctc_text(ids: list[int], tokens: dict[int, str]) -> str:
     return "".join(tokens[token] for token in collapsed if tokens[token] not in SPECIAL_TOKENS)
 
 
+def learning_rate(step: int, steps: int, peak: float, warmup_fraction: float) -> float:
+    """The learning rate of 1-based `step`: a linear rise to `peak` over the warm-up, then a linear fall towards zero."""
+    warmup_steps = round(warmup_fraction * steps)
+    if step <= warmup_steps:
+        return peak * step / warmup_steps
+    return peak * (steps - step + 1) / (steps - warmup_steps)
+
+
 def choose_device(torch, requested: str) -> str:
     if requested != "auto":
         return requested
@@ -214,7 +227,7 @@ def choose_device(torch, requested: str) -> str:
 
 def train(base: str, revision: str | None, clips: list[Clip], out: Path, settings: Settings,
           held_out: HeldOut | None = None) -> TrainingResult:
-    """Fine-tune every weight of the base with AdamW, and save the checkpoint into `out`.
+    """Fine-tune the base with AdamW, and save the checkpoint into `out`.
 
     Logs each step, and the held-out scores every `settings.eval_every` steps, to TensorBoard in `out/tensorboard`.
     """
@@ -245,12 +258,17 @@ def train_on_device(torch, transformers, writer, base: str, revision: str | None
     Returns each step's loss, the seconds taken, and the last held-out score, if any.
     """
     torch.manual_seed(SEED)
-    model = transformers.OmniASRForCTC.from_pretrained(base, revision=revision).to(device)
+    config = transformers.OmniASRCTCConfig.from_pretrained(base, revision=revision)
+    audio = config.audio_config
+    audio.hidden_dropout = audio.activation_dropout = audio.attention_dropout = audio.layerdrop = DROPOUT
+    model = transformers.OmniASRForCTC.from_pretrained(base, revision=revision, config=config).to(device)
+    if settings.freeze_feature_encoder:
+        model.model.audio_tower.subsampling.conv_layers.requires_grad_(False)
     # Zero the loss of a clip whose text needs more frames than its audio has, as its infinite loss would make every weight NaN.
     model.config.ctc_zero_infinity = True
     model.train()
     features = transformers.OmniASRFeatureExtractor()
-    optimiser = torch.optim.AdamW(model.parameters(), lr=settings.learning_rate)
+    optimiser = torch.optim.AdamW([parameter for parameter in model.parameters() if parameter.requires_grad])
     batches = epochs(length_batches([duration_seconds(clip.samples) for clip in clips], settings.batch_seconds), SEED)
 
     score = None
@@ -260,6 +278,8 @@ def train_on_device(torch, transformers, writer, base: str, revision: str | None
     start = time.perf_counter()
     for step in range(1, settings.steps + 1):
         step_start = time.perf_counter()
+        for group in optimiser.param_groups:
+            group["lr"] = learning_rate(step, settings.steps, settings.learning_rate, settings.warmup_fraction)
         step_loss = train_step(torch, model, features, optimiser, clips, batches, device, settings.accumulate)
         log_memory(torch, writer, device, step)
         if device == "mps":
@@ -433,6 +453,7 @@ def fine_tune(train_split: Path, base: str, out: Path, settings: Settings, test_
         "hours": sum(row["duration_s"] for row in rows) / 3600,
         **{key: value for key, value in asdict(settings).items()
            if key not in ("device", "max_memory_gb", "eval_every")},
+        "dropout": DROPOUT,
         "seed": SEED,
         "device": result.device,
         "max_memory_gb": result.max_memory_gb,

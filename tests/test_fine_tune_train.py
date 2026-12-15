@@ -8,6 +8,7 @@ import soundfile
 
 from conftest import sine
 from rlp_asr.cli import main
+from rlp_asr.fine_tune import learning_rate
 from test_fine_tune import TINY_VOCABULARY
 
 pytestmark = pytest.mark.train
@@ -57,6 +58,46 @@ def test_fine_tune_lowers_the_loss_and_writes_a_loadable_checkpoint(tmp_path, ca
     assert OmniASRForCTC.from_pretrained(out).config.vocab_size == len(TINY_VOCABULARY)
 
 
+def changed_weights(base: Path, run: Path) -> set[str]:
+    from safetensors.torch import load_file
+
+    before, after = load_file(base / "model.safetensors"), load_file(run / "model.safetensors")
+    return {name for name in before if not before[name].equal(after[name])}
+
+
+FEATURE_ENCODER = "model.audio_tower.subsampling.conv_layers."
+
+
+@pytest.mark.parametrize(("options", "encoder_changes"), [([], False), (["--no-freeze-feature-encoder"], True)])
+def test_fine_tune_leaves_a_frozen_feature_encoder_unchanged(options, encoder_changes, tmp_path):
+    train_split = write_mixed_train_split(tmp_path / "d")
+    base = write_tiny_base(tmp_path / "base")
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(out), "--steps", "3", "--lr", "3e-3",
+                 "--batch-seconds", "6", "--device", "cpu", *options]) == 0
+
+    changed = changed_weights(base, out)
+    assert any(name.startswith(FEATURE_ENCODER) for name in changed) == encoder_changes
+    assert any(name.startswith("ctc_head.") for name in changed)
+    assert any(name.startswith("model.audio_tower.layers.") for name in changed)
+
+
+def test_fine_tune_trains_and_saves_without_dropout(tmp_path):
+    from transformers import OmniASRCTCConfig, OmniASRForCTC
+
+    base = tmp_path / "base"
+    write_tiny_base(base)
+    config = OmniASRCTCConfig.from_pretrained(base)
+    config.audio_config.hidden_dropout = config.audio_config.activation_dropout = config.audio_config.layerdrop = 0.1
+    OmniASRForCTC.from_pretrained(base, config=config).save_pretrained(base)
+    out = tmp_path / "run"
+    assert main(["fine-tune", str(write_mixed_train_split(tmp_path / "d")), "--base", str(base), "--out", str(out),
+                 "--steps", "1", "--batch-seconds", "6", "--device", "cpu"]) == 0
+
+    audio = OmniASRCTCConfig.from_pretrained(out).audio_config
+    assert (audio.hidden_dropout, audio.activation_dropout, audio.attention_dropout, audio.layerdrop) == (0, 0, 0, 0)
+
+
 def write_mixed_test_split(directory: Path) -> Path:
     """Two held-out tones beside the training split, with invented texts."""
     rows = []
@@ -96,7 +137,8 @@ def test_fine_tune_logs_training_and_held_out_scalars_for_tensorboard(device, tm
     memory_tags = ["memory/allocated_gb", "memory/driver_gb"] if device != "cpu" else []
     for tag in [*training_tags, *memory_tags]:
         assert [step for step, _ in scalars[tag]] == [1, 2, 3, 4, 5], tag
-    assert all(value == pytest.approx(3e-3) for _, value in scalars["train/learning_rate"])
+    assert [value for _, value in scalars["train/learning_rate"]] == pytest.approx(
+        [learning_rate(step, 5, 3e-3, 0.1) for step in range(1, 6)])
     for tag in ["held_out/character_error_rate", "held_out/word_error_rate"]:
         assert [step for step, _ in scalars[tag]] == [0, 2, 4, 5], tag
     assert set(scalars) == {*training_tags, *memory_tags, "held_out/character_error_rate", "held_out/word_error_rate"}

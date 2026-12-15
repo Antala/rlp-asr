@@ -19,6 +19,11 @@ mms = [
     "torch>=2.4",
     "transformers>=4.45",
 ]
+# Fine-tuning Omnilingual CTC; OmniASRForCTC is in transformers 5.27.1 and absent in 5.22.0.
+train = [
+    "torch>=2.6",
+    "transformers>=5.27.1",
+]
 
 [project.scripts]
 rlp-asr = "rlp_asr.cli:main"
@@ -36,6 +41,8 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not train'"
+markers = ["train: needs the train extra (torch and transformers); run with make test-train"]
 
 [tool.coverage.run]
 source = ["rlp_asr"]

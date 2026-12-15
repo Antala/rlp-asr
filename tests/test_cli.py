@@ -90,20 +90,21 @@ def test_transcribe_command_takes_a_model_or_a_model_directory_not_both(write_wa
     assert "not allowed with argument" in capsys.readouterr().err
 
 
-def test_check_model_command_reports_vocabulary_and_decode(tmp_path, capsys):
+def test_check_model_command_reports_the_decode(tmp_path, capsys):
     from conftest import TINY_TOKENS, write_tiny_model
 
     assert main(["check-model", str(write_tiny_model(tmp_path / "model"))]) == 0
-    out = capsys.readouterr().out
-    assert f"vocab_size {len(TINY_TOKENS)}" in out and TINY_TOKENS[3] in out
+    assert capsys.readouterr().out == f"decoded a generated 1 s tone: {TINY_TOKENS[3]!r}\n"
 
 
-def test_check_model_command_refuses_a_mismatched_vocabulary_in_one_line(tmp_path, capsys):
+def test_check_model_command_refuses_a_model_that_does_not_load_in_one_line(tmp_path, capsys):
     from conftest import write_tiny_model
 
-    assert main(["check-model", str(write_tiny_model(tmp_path / "model", vocab_size=99))]) == 1
+    directory = write_tiny_model(tmp_path / "model")
+    (directory / "model.int8.onnx").write_bytes(b"not a model")
+    assert main(["check-model", str(directory)]) == 1
     error = capsys.readouterr().err
-    assert error.startswith("error: ") and error.count("\n") == 1 and "vocab_size 99" in error
+    assert error.startswith("error: ") and error.count("\n") == 1 and "does not load" in error
 
 
 def test_import_export_command_reports_exclusions(tmp_path, capsys):

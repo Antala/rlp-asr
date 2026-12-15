@@ -7,7 +7,7 @@ src/rlp_asr/cli.py            the six commands
 src/rlp_asr/import_export.py  app export zip → dataset; the export contract's reader
 src/rlp_asr/scoring.py        CER and WER
 src/rlp_asr/split.py          by-speaker train/test split; dataset digest
-src/rlp_asr/model_check.py    a local model directory is consistent and decodes
+src/rlp_asr/model_check.py    a local model directory loads and decodes
 src/rlp_asr/models.py, transcribe.py, audio.py, mms.py
 ```
 

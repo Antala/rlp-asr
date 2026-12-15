@@ -66,12 +66,10 @@ uv run rlp-asr check-model ~/.cache/rlp-asr/models/sherpa-onnx-omnilingual-asr-1
 ```
 
 ```text
-vocab_size 9812 matches tokens.txt
 decoded a generated 1 s tone: ''
 ```
 
 - The directory must hold `model.int8.onnx` and `tokens.txt`.
-- The model's `vocab_size` metadata must equal the number of lines in `tokens.txt`.
 - The model must load in sherpa-onnx and decode a generated 1 s tone without error. What it decodes is printed but not judged; a tone is not speech, so an empty result is normal. Accuracy comes only from `score`.
 - On any failure the command prints one `error:` line and exits with status 1.
 

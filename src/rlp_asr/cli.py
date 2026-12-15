@@ -60,9 +60,8 @@ def run_transcribe(arguments: argparse.Namespace) -> int:
 
 
 def run_check_model(arguments: argparse.Namespace) -> int:
-    check = check_model(arguments.directory, arguments.threads)
-    print(f"vocab_size {check.vocab_size} matches tokens.txt")
-    print(f"decoded a generated 1 s tone: {check.transcript!r}")
+    transcript = check_model(arguments.directory, arguments.threads)
+    print(f"decoded a generated 1 s tone: {transcript!r}")
     return 0
 
 
@@ -152,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe.add_argument("--output", "-o", default="-", help="JSONL of {audio, hypothesis}; - for stdout")
     transcribe.set_defaults(run=run_transcribe)
 
-    checker = commands.add_parser("check-model", help="check that a local model directory is consistent and decodes")
+    checker = commands.add_parser("check-model", help="check that a local model directory loads and decodes")
     checker.add_argument("directory", type=Path, help="a directory holding model.int8.onnx and tokens.txt")
     checker.add_argument("--threads", type=int, default=4)
     checker.set_defaults(run=run_check_model)

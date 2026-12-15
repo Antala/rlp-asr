@@ -19,11 +19,10 @@ def sine(seconds: float, sample_rate: int = 16000, channels: int = 1) -> np.ndar
 TINY_TOKENS = ["<blank>", "<pad>", "</s>", "ꤊ", "ꤋ", "<unk>"]
 
 
-def write_tiny_model(directory: Path, dominant: int = 3, vocab_size: int | None = len(TINY_TOKENS)) -> Path:
+def write_tiny_model(directory: Path, dominant: int = 3) -> Path:
     """A model in the sherpa Omnilingual CTC shape, x (N, samples) to logits (N, T, V), that emits only token `dominant`.
 
     A strided Conv1d gives one frame per 20 ms, and with zero weights its bias makes `dominant` win every frame.
-    `vocab_size` is the metadata value written, or None to leave it out.
     """
     weights = np.zeros((len(TINY_TOKENS), 1, 320), np.float32)
     bias = np.zeros(len(TINY_TOKENS), np.float32)
@@ -42,10 +41,8 @@ def write_tiny_model(directory: Path, dominant: int = 3, vocab_size: int | None 
     )
     # IR 8 and opset 14 load in the onnxruntime that sherpa-onnx bundles.
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 14)], ir_version=8)
-    metadata = {"model_type": "omnilingual-asr", "version": "1", "sample_rate": "16000"}
-    if vocab_size is not None:
-        metadata["vocab_size"] = str(vocab_size)
-    helper.set_model_props(model, metadata)
+    helper.set_model_props(model, {"vocab_size": str(len(TINY_TOKENS)), "model_type": "omnilingual-asr", "version": "1",
+                                   "sample_rate": "16000"})
     onnx.checker.check_model(model)
 
     directory.mkdir(parents=True, exist_ok=True)

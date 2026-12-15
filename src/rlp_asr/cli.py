@@ -15,6 +15,7 @@ from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_f
 from rlp_asr.release import Release, release
 from rlp_asr.scoring import ScoreResult, score_pairs
 from rlp_asr.split import dataset_digest, digest_rows, file_sha256, split_dataset
+from rlp_asr.trace import RowsFile, trace
 from rlp_asr.transcribe import (Recogniser, SherpaOnnxRecogniser, collect_audio_items, manifest_items,
                                 transcribe_items)
 
@@ -214,6 +215,29 @@ def run_release(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def run_trained_on(arguments: argparse.Namespace) -> int:
+    found = trace(arguments.speaker, arguments.datasets, arguments.models)
+    if not found.rows_files:
+        print("no dataset holds this speaker")
+        return 0
+
+    for rows_file in found.rows_files:
+        print(f"{rows_file.path} sha256 {rows_file.digest}")
+    for model in found.models:
+        how = "trained on" if model.direct else "built on a model trained on"
+        print(f"{model.directory} {how} {model.rows_file}")
+    if not found.models:
+        print(no_model_line(found.rows_files))
+    return 0
+
+
+def no_model_line(rows_files: list[RowsFile]) -> str:
+    paths = {rows_file.path for rows_file in rows_files}
+    if all(path.parent / "test.jsonl" in paths for path in paths):
+        return "no model here was trained on this speaker: they are held out in test.jsonl in every dataset that holds them"
+    return "no model here was trained on this speaker"
+
+
 def fraction(text: str) -> float:
     message = f"{text!r} is not a fraction between 0 and 1"
     try:
@@ -320,6 +344,14 @@ def build_parser() -> argparse.ArgumentParser:
     releaser.add_argument("--approved-by", required=True, help="the approver, by role or by a name they agreed to")
     releaser.add_argument("--out", type=Path, required=True, help="a new or empty directory for the entry and card")
     releaser.set_defaults(run=run_release)
+
+    tracer = commands.add_parser("trained-on", help="list the datasets that hold a speaker and the models trained on them")
+    tracer.add_argument("speaker", help="the speaker id, as in metadata.jsonl")
+    tracer.add_argument("--datasets", type=Path, nargs="+", required=True,
+                        help="dataset directories, or directories searched for them")
+    tracer.add_argument("--models", type=Path, nargs="+", required=True,
+                        help="run, export and release directories, or directories searched for them")
+    tracer.set_defaults(run=run_trained_on)
     return parser
 
 

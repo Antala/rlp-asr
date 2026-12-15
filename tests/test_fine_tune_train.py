@@ -118,8 +118,11 @@ def read_scalars(directory: Path) -> dict[str, list[tuple[int, float]]]:
 
 
 def available_devices() -> list[str]:
-    import torch
-
+    # Runs at collection, so `make test` without the train extra must still collect this file.
+    try:
+        import torch
+    except ImportError:
+        return ["cpu"]
     return ["cpu", *(["mps"] if torch.backends.mps.is_available() else [])]
 
 

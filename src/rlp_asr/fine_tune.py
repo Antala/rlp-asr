@@ -261,12 +261,12 @@ def train_on_device(torch, transformers, writer, base: str, revision: str | None
     for step in range(1, settings.steps + 1):
         step_start = time.perf_counter()
         step_loss = train_step(torch, model, features, optimiser, clips, batches, device, settings.accumulate)
-        log_step(torch, writer, device, step, step_loss, optimiser.param_groups[0]["lr"],
-                 time.perf_counter() - step_start)
+        log_memory(torch, writer, device, step)
         if device == "mps":
             # Free the blocks cached for this batch's shapes: MPS reuses few of them for the next batch's, so the
             # cache otherwise grows by gigabytes a step until it exhausts memory.
             torch.mps.empty_cache()
+        log_step(writer, step, step_loss, optimiser.param_groups[0]["lr"], time.perf_counter() - step_start)
         losses.append(step_loss)
         print(f"step {step}/{settings.steps}\tloss {step_loss:.4f}\t{time.perf_counter() - start:.1f} s")
         if held_out is not None and (step % settings.eval_every == 0 or step == settings.steps):
@@ -277,11 +277,14 @@ def train_on_device(torch, transformers, writer, base: str, revision: str | None
     return losses, seconds, score
 
 
-def log_step(torch, writer, device: str, step: int, loss: float, learning_rate: float, seconds: float) -> None:
-    """Log a step's loss, learning rate and time, and on MPS or CUDA the memory it left allocated and held."""
+def log_step(writer, step: int, loss: float, learning_rate: float, seconds: float) -> None:
     writer.add_scalar("train/loss", loss, step)
     writer.add_scalar("train/learning_rate", learning_rate, step)
     writer.add_scalar("train/seconds_per_step", seconds, step)
+
+
+def log_memory(torch, writer, device: str, step: int) -> None:
+    """Log the memory a step left allocated and the memory the driver holds, on MPS or CUDA."""
     if device == "mps":
         writer.add_scalar("memory/allocated_gb", torch.mps.current_allocated_memory() / 1e9, step)
         writer.add_scalar("memory/driver_gb", torch.mps.driver_allocated_memory() / 1e9, step)

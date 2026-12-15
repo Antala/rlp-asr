@@ -23,6 +23,8 @@ uv sync
 
 The optional MMS backend needs `uv sync --extra mms`. It pulls in PyTorch and transformers. See [Licences](#licences) before using it.
 
+`fine-tune` needs `uv sync --extra train`, which adds PyTorch and transformers, about 760 MB. Every other command runs without it.
+
 ## Commands
 
 ### `fetch-model`
@@ -168,6 +170,35 @@ That output is from a generated test split of tones, which a model hears as sile
 - Clips are scored as `score` scores them, punctuation removed. If either model refuses any clip, the command fails and writes nothing, so both rates always cover the same clips.
 - `comparison.json` holds the clip count, each model's overall CER and WER, the candidate's rates minus the baseline's (negative is better), the test split's digest and the whole dataset's digest. Both digests are computed as `split` computes the dataset digest. It names a model directory by its own name and holds no speaker, recording or text.
 
+### `fine-tune`
+
+Fine-tunes Meta Omnilingual CTC on a training split. Needs `uv sync --extra train`.
+
+```sh
+uv run rlp-asr fine-tune datasets/2026-12/train.jsonl --base hf-audio/omniasr-ctc-300m-v2 --out runs/2026-12 --steps 10
+```
+
+```text
+step 1/10	loss 12.5848	3.8 s
+step 2/10	loss 9.5870	4.5 s
+…
+step 10/10	loss 4.3883	8.6 s
+trained 10 step(s) on mps in 8.6 s, final loss 4.3883
+```
+
+- The training split must be the `train.jsonl` that `split` wrote, beside its dataset's `metadata.jsonl`.
+- `--base` is a Hugging Face model id or a local checkpoint directory, such as an earlier run. A Hub model is pinned to the commit it resolves to when the run starts; only the base is downloaded (about 1.3 GB for v2, into the Hugging Face cache), nothing is uploaded, and Hub telemetry is off.
+- Before anything is trained, the command refuses, naming the problem:
+  - text with characters outside the base's vocabulary, listing their code points. Fine-tuning cannot add a character. The Kayah Li digits U+A900–A909, U+A92B, cwi (U+A92E) and shya (U+A92F) are not in the Omnilingual vocabulary.
+  - clips of 40 s or longer, naming them, as `transcribe` does.
+  - an `--out` directory that is not empty.
+- Every weight is trained with AdamW at a constant `--lr` (default 1e-5). Clips are batched by similar length so that each batch holds at most `--batch-seconds` of padded audio (default 60); `--accumulate` batches make one step (default 1). `--steps` has no default.
+- `--device` is `auto` (CUDA, then Apple MPS, then CPU) or one of `cuda`, `mps`, `cpu`.
+- The output prints only the step, the loss and the elapsed time.
+- `--out` receives the checkpoint (`model.safetensors`, `config.json`), the base's `vocab.json`, and `training.json`: the base and its revision, the training split's digest (computed as `split` computes the dataset digest), the clip count and hours, the settings, the device and the timing. It holds no speaker, recording or text. A run is derived from every speaker in the split: delete it as you would the dataset when one withdraws.
+
+Measured on an M4 Max (MPS), base `hf-audio/omniasr-ctc-300m-v2`, generated 4–8 s clips in batches of up to 32 s: 0.53 s a step after the first, which took 3.8 s. The output above is from that run, less the model's loading messages.
+
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:
@@ -185,12 +216,14 @@ Never commit audio, exports, datasets or models; `.gitignore` excludes them. Tes
 ## Licences
 
 - **Code:** [AGPL-3.0](LICENSE).
-- **Meta Omnilingual ASR**, the default model: Apache-2.0. It can be redistributed and shipped in apps.
+- **Meta Omnilingual ASR**, the default model: Apache-2.0. It can be redistributed and shipped in apps. The `fine-tune` base `hf-audio/omniasr-ctc-300m-v2` is also Apache-2.0.
+- **Fine-tuned weights** are derived from community voices. TODO(community): their licence, and whether they may be published, is the community's decision.
 - **Meta MMS**: **CC-BY-NC 4.0**. This covers `facebook/mms-1b-all` with the `kyu` adapter, which is the optional `--model mms-1b-all-kyu` backend, and `facebook/mms-tts-kyu`. Use them for internal evaluation only. Never redistribute their weights and never make them a required dependency. The ASR model downloads about 4 GB from Hugging Face on first use.
 
 ## Development
 
 ```sh
-make test       # pytest
-make coverage   # pytest with coverage; fails under 80 %
+make test         # pytest
+make coverage     # pytest with coverage; fails under 80 %
+make test-train   # fine-tunes a tiny random model on CPU in seconds; needs the train extra
 ```

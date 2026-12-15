@@ -192,7 +192,9 @@ def run_split(arguments: argparse.Namespace) -> int:
 def run_fine_tune(arguments: argparse.Namespace) -> int:
     settings = Settings(steps=arguments.steps, learning_rate=arguments.lr, batch_seconds=arguments.batch_seconds,
                         accumulate=arguments.accumulate, device=arguments.device,
-                        max_memory_gb=arguments.max_memory_gb, eval_every=arguments.eval_every)
+                        max_memory_gb=arguments.max_memory_gb, eval_every=arguments.eval_every,
+                        warmup_fraction=arguments.warmup_fraction,
+                        freeze_feature_encoder=arguments.freeze_feature_encoder)
     record = fine_tune(arguments.train_split, arguments.base, arguments.out, settings, arguments.eval)
     print(f"trained {record['steps']} step(s) on {record['device']} in {record['seconds']:.1f} s, "
           f"final loss {record['final_loss']:.4f}")
@@ -238,6 +240,17 @@ def fraction(text: str) -> float:
     except ValueError:
         raise argparse.ArgumentTypeError(message) from None
     if not 0 < value < 1:
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
+def warmup_fraction(text: str) -> float:
+    message = f"{text!r} is not a fraction from 0 up to but not including 1"
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(message) from None
+    if not 0 <= value < 1:
         raise argparse.ArgumentTypeError(message)
     return value
 
@@ -321,7 +334,11 @@ def build_parser() -> argparse.ArgumentParser:
                                                      "local checkpoint directory")
     tuner.add_argument("--out", type=Path, required=True, help="a new or empty directory for the checkpoint and training.json")
     tuner.add_argument("--steps", type=count, required=True, help="optimiser steps")
-    tuner.add_argument("--lr", type=float, default=1e-5, help="AdamW learning rate")
+    tuner.add_argument("--lr", type=float, default=1e-6, help="peak AdamW learning rate")
+    tuner.add_argument("--warmup-fraction", type=warmup_fraction, default=0.1,
+                       help="share of steps over which the learning rate rises to --lr before falling towards zero")
+    tuner.add_argument("--freeze-feature-encoder", action=argparse.BooleanOptionalAction, default=True,
+                       help="keep the convolutional feature encoder's weights as the base has them")
     tuner.add_argument("--batch-seconds", type=float, default=60.0, help="padded audio per batch, in seconds")
     tuner.add_argument("--accumulate", type=count, default=1, help="batches per optimiser step")
     tuner.add_argument("--device", choices=["auto", "mps", "cuda", "cpu"], default="auto")

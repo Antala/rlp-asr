@@ -60,7 +60,8 @@ def test_fine_tune_writes_training_record_without_speakers_or_text(tmp_path, fak
     assert record == {
         "base": "base", "base_revision": None, "train_split_sha256": digest_rows(train_split.parent, rows),
         "clips": len(rows), "hours": sum(row["duration_s"] for row in rows) / 3600,
-        "steps": 2, "learning_rate": 1e-5, "batch_seconds": 60.0, "accumulate": 1, "seed": 0,
+        "steps": 2, "learning_rate": 1e-6, "batch_seconds": 60.0, "accumulate": 1, "warmup_fraction": 0.1,
+        "freeze_feature_encoder": True, "dropout": 0.0, "seed": 0,
         "device": "mps", "max_memory_gb": 32.0, "seconds": 2.0, "seconds_per_step": 1.0, "final_loss": 4.0,
         "base_training": [], "held_out": None,
     }
@@ -117,9 +118,42 @@ def test_fine_tune_requires_steps(capsys):
 
 def test_fine_tune_defaults():
     arguments = build_parser().parse_args(["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5"])
-    assert (arguments.lr, arguments.batch_seconds, arguments.accumulate, arguments.device) == (1e-5, 60.0, 1, "auto")
+    assert (arguments.lr, arguments.batch_seconds, arguments.accumulate, arguments.device) == (1e-6, 60.0, 1, "auto")
     assert arguments.max_memory_gb is None
     assert (arguments.eval_every, arguments.eval) == (None, None)
+    assert (arguments.warmup_fraction, arguments.freeze_feature_encoder) == (0.1, True)
+
+
+def test_fine_tune_passes_the_schedule_and_freezing_to_training(tmp_path, fake_train):
+    train_split = write_train_split(tmp_path / "d")
+    base = write_base(tmp_path / "base")
+    assert main(["fine-tune", str(train_split), "--base", str(base), "--out", str(tmp_path / "run"), "--steps", "1",
+                 "--warmup-fraction", "0", "--no-freeze-feature-encoder"]) == 0
+    settings = fake_train[0]["settings"]
+    assert (settings.warmup_fraction, settings.freeze_feature_encoder) == (0.0, False)
+    record = json.loads((tmp_path / "run" / "training.json").read_text(encoding="utf-8"))
+    assert (record["warmup_fraction"], record["freeze_feature_encoder"]) == (0.0, False)
+
+
+@pytest.mark.parametrize("value", ["1", "1.5", "-0.1", "some"])
+def test_fine_tune_refuses_a_warmup_fraction_outside_zero_to_one(value):
+    arguments = ["fine-tune", "train.jsonl", "--base", "b", "--out", "o", "--steps", "5"]
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([*arguments, "--warmup-fraction", value])
+
+
+def test_learning_rate_warms_up_linearly_then_decays_linearly_towards_zero():
+    rates = [fine_tune.learning_rate(step, steps=10, peak=1.0, warmup_fraction=0.2) for step in range(1, 11)]
+    assert rates == pytest.approx([0.5, 1.0, 1.0, 7 / 8, 6 / 8, 5 / 8, 4 / 8, 3 / 8, 2 / 8, 1 / 8])
+
+
+def test_learning_rate_without_warm_up_starts_at_the_peak():
+    rates = [fine_tune.learning_rate(step, steps=4, peak=2e-5, warmup_fraction=0.0) for step in range(1, 5)]
+    assert rates == pytest.approx([2e-5, 1.5e-5, 1e-5, 0.5e-5])
+
+
+def test_learning_rate_warm_up_shorter_than_a_step_is_none():
+    assert fine_tune.learning_rate(1, steps=3, peak=1.0, warmup_fraction=0.1) == pytest.approx(1.0)
 
 
 def test_fine_tune_passes_the_memory_limit_to_training(tmp_path, fake_train):

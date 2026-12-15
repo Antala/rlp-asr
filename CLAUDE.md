@@ -24,6 +24,7 @@ Verify with `make test` (pytest) and `make coverage` (80% floor), and after a ch
 - A run's TensorBoard event files (`<run>/tensorboard/`) hold numbers under fixed tag names: never a transcript, a hypothesis, a speaker id or a path. The held-out scores in them and in `training.json` are a training diagnostic; `compare` is what a release is judged on.
 - Model weights are downloaded, not committed. MMS is CC-BY-NC and stays an optional extra.
 - A model's accuracy is claimed only from a `score` run, with its clip set named.
+- `fine-tune`'s recipe defaults change only with held-out curves from `--eval-every` against step 0, on a named split, recorded in `docs/training-guide.md`.
 
 ## Community data
 

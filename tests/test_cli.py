@@ -3,7 +3,7 @@ import json
 import pytest
 
 from rlp_asr.cli import main
-from rlp_asr.split import dataset_digest
+from rlp_asr.split import dataset_digest, digest_rows, split_dataset
 
 
 def test_score_command_prints_overall_cer(tmp_path, capsys):
@@ -163,6 +163,118 @@ def test_split_command_rejects_a_fraction_outside_zero_and_one(tmp_path, capsys,
     assert "between 0 and 1" in capsys.readouterr().err
 
 
+def split_test_dataset(directory):
+    from test_split import SPEAKERS, write_dataset
+
+    dataset = write_dataset(directory, SPEAKERS)
+    split_dataset(dataset, 0.2)
+    return dataset
+
+
+def fake_recognisers(monkeypatch, transcripts: dict[str, str]) -> None:
+    """Make each model source decode every clip to one fixed transcript."""
+    monkeypatch.setattr("rlp_asr.cli.load_recogniser",
+                        lambda source, cache, threads: ConstantRecogniser(transcripts[str(source)]))
+
+
+def test_compare_command_writes_both_models_scores_and_both_digests(monkeypatch, tmp_path, capsys):
+    from test_split import KA, KHA
+
+    dataset = split_test_dataset(tmp_path / "d")
+    test_split = dataset / "test.jsonl"
+    test_rows = [json.loads(line) for line in test_split.read_text(encoding="utf-8").splitlines()]
+    fake_recognisers(monkeypatch, {"omnilingual-300m-int8": KA, str(tmp_path / "exports" / "tuned"): KA + KHA})
+    output = tmp_path / "comparison.json"
+
+    assert main(["compare", str(test_split), "--baseline", "omnilingual-300m-int8",
+                 "--candidate", str(tmp_path / "exports" / "tuned"), "--output", str(output)]) == 0
+
+    assert json.loads(output.read_text()) == {
+        "clips": len(test_rows),
+        "test_split_sha256": digest_rows(dataset, test_rows),
+        "dataset_sha256": dataset_digest(dataset),
+        "baseline": {"model": "omnilingual-300m-int8", "character_error_rate": 0.5, "word_error_rate": 1.0},
+        "candidate": {"model": "tuned", "character_error_rate": 0.0, "word_error_rate": 0.0},
+        "candidate_minus_baseline": {"character_error_rate": -0.5, "word_error_rate": -1.0},
+    }
+    assert capsys.readouterr().out == (
+        f"baseline omnilingual-300m-int8 ({len(test_rows)} clips)\tCER 50.00%\tWER 100.00%\n"
+        f"candidate tuned ({len(test_rows)} clips)\tCER 0.00%\tWER 0.00%\n"
+    )
+
+
+def test_compare_command_writes_no_speaker_recording_or_text(monkeypatch, tmp_path):
+    from test_split import KA, KHA, SPEAKERS
+
+    dataset = split_test_dataset(tmp_path / "d")
+    fake_recognisers(monkeypatch, {"base": KA, "tuned": KA + KHA})
+    output = tmp_path / "comparison.json"
+    assert main(["compare", str(dataset / "test.jsonl"), "--baseline", "base", "--candidate", "tuned",
+                 "--output", str(output)]) == 0
+    written = output.read_text(encoding="utf-8")
+    assert not any(speaker in written for speaker in SPEAKERS)
+    assert "audio/" not in written and KA not in written
+
+
+def test_compare_command_refuses_when_a_clip_is_refused(monkeypatch, tmp_path, capsys):
+    from conftest import wav_bytes
+    from test_split import KA
+
+    dataset = split_test_dataset(tmp_path / "d")
+    first = json.loads((dataset / "test.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    (dataset / first["file_name"]).write_bytes(wav_bytes(41.0))
+    fake_recognisers(monkeypatch, {"base": KA, "tuned": KA})
+    output = tmp_path / "comparison.json"
+    assert main(["compare", str(dataset / "test.jsonl"), "--baseline", "base", "--candidate", "tuned",
+                 "--output", str(output)]) == 1
+    assert "refused" in capsys.readouterr().err.splitlines()[-1]
+    assert not output.exists()
+
+
+def test_compare_command_takes_a_registry_model_as_baseline(tmp_path, capsys):
+    from conftest import write_tiny_model
+
+    dataset = split_test_dataset(tmp_path / "d")
+    candidate = write_tiny_model(tmp_path / "tuned")
+    assert main(["compare", str(dataset / "test.jsonl"), "--baseline", "omnilingual-300m-int8", "--candidate", str(candidate),
+                 "--cache", str(tmp_path / "empty"), "--output", str(tmp_path / "c.json")]) == 1
+    assert "fetch-model" in capsys.readouterr().err
+
+
+def test_compare_command_takes_model_directories(tmp_path):
+    from conftest import write_tiny_model
+
+    dataset = split_test_dataset(tmp_path / "d")
+    baseline = write_tiny_model(tmp_path / "base", dominant=3)
+    candidate = write_tiny_model(tmp_path / "tuned", dominant=4)
+    output = tmp_path / "c.json"
+    assert main(["compare", str(dataset / "test.jsonl"), "--baseline", str(baseline), "--candidate", str(candidate),
+                 "--output", str(output)]) == 0
+    comparison = json.loads(output.read_text())
+    assert comparison["baseline"]["model"] == "base" and comparison["candidate"]["model"] == "tuned"
+    # Each tiny model decodes every clip to one of the two characters of the reference.
+    assert comparison["baseline"]["character_error_rate"] == comparison["candidate"]["character_error_rate"] == 0.5
+
+
+def test_compare_command_names_what_a_candidate_directory_lacks(tmp_path, capsys):
+    from conftest import write_tiny_model
+
+    dataset = split_test_dataset(tmp_path / "d")
+    baseline = write_tiny_model(tmp_path / "base")
+    assert main(["compare", str(dataset / "test.jsonl"), "--baseline", str(baseline), "--candidate", str(tmp_path / "d"),
+                 "--output", str(tmp_path / "c.json")]) == 1
+    assert "model.int8.onnx" in capsys.readouterr().err
+
+
+def test_compare_command_needs_the_test_split_beside_its_metadata(monkeypatch, tmp_path, capsys):
+    dataset = split_test_dataset(tmp_path / "d")
+    (dataset / "metadata.jsonl").unlink()
+    fake_recognisers(monkeypatch, {"base": "", "tuned": ""})
+    assert main(["compare", str(dataset / "test.jsonl"), "--baseline", "base", "--candidate", "tuned",
+                 "--output", str(tmp_path / "c.json")]) == 1
+    assert "metadata.jsonl" in capsys.readouterr().err
+
+
 def test_fetch_model_command_uses_registry(monkeypatch, tmp_path, capsys):
     calls = []
     monkeypatch.setattr("rlp_asr.cli.fetch_model", lambda spec, cache: calls.append((spec, cache)) or (cache / "m", cache / "t"))
@@ -173,3 +285,11 @@ def test_fetch_model_command_uses_registry(monkeypatch, tmp_path, capsys):
 class FakeRecogniser:
     def transcribe(self, samples):
         return str(len(samples))
+
+
+class ConstantRecogniser:
+    def __init__(self, transcript: str) -> None:
+        self.transcript = transcript
+
+    def transcribe(self, samples):
+        return self.transcript

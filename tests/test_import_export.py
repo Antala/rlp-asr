@@ -7,7 +7,7 @@ import pytest
 import soundfile
 
 from conftest import wav_bytes
-from rlp_asr.import_export import METADATA_FIELDS, import_export
+from rlp_asr.import_export import METADATA_FIELDS, import_export, open_export, read_export
 
 KA, KHA = "ꤊ", "ꤋ"
 
@@ -23,9 +23,9 @@ def recording(recording_id: str, speaker: str, text: str = KA, **overrides) -> d
     return entry
 
 
-def speaker(speaker_id: str, scopes=("phrasebook", "training"), withdrawn=False) -> dict:
+def speaker(speaker_id: str, scopes=("phrasebook", "training"), withdrawn=False, consent_version="made-up-1") -> dict:
     return {"speaker": speaker_id, "variety": "kyu", "scopes": list(scopes), "consent_audio": f"consent/{speaker_id}.wav",
-            "consented_on": "2026-11-30", "withdrawn": withdrawn}
+            "consented_on": "2026-11-30", "consent_version": consent_version, "withdrawn": withdrawn}
 
 
 def write_export(path: Path, recordings, speakers, validations, extra_audio=(), omit_audio=()) -> Path:
@@ -162,6 +162,25 @@ def test_repeated_speaker_rows_keep_only_scopes_common_to_every_row(tmp_path):
     assert (report.kept, report.excluded) == (0, {"no_training_scope": 1})
 
 
+def test_reads_each_speakers_consent_version_and_none_for_a_row_without_one(tmp_path):
+    speakers = [speaker("spk-a", consent_version="v" * 64), speaker("spk-b", consent_version=None),
+                without(speaker("spk-c"), "consent_version")]
+    export = write_export(tmp_path / "e.zip", [recording("r1", "spk-a")], speakers, [])
+    with open_export(export) as archive:
+        contents = read_export(archive)
+    assert {speaker_id: row["consent_version"] for speaker_id, row in contents.speakers.items()} == {
+        "spk-a": "v" * 64, "spk-b": None, "spk-c": None}
+
+
+def test_the_dataset_never_carries_the_consent_version(tmp_path):
+    export = write_export(tmp_path / "e.zip", [recording("r1", "spk-a")], [speaker("spk-a", consent_version="made-up-9")], [])
+    out = tmp_path / "out"
+    import_export(export, out)
+    for path in out.rglob("*"):
+        if path.is_file():
+            assert b"made-up-9" not in path.read_bytes(), path.name
+
+
 def test_excludes_every_recording_whose_id_repeats(tmp_path):
     recordings = [recording("r1", "spk-a", text=KA), recording("r1", "spk-a", text=KHA), recording("r2", "spk-a")]
     export = write_export(tmp_path / "e.zip", recordings, [speaker("spk-a")], [])
@@ -184,6 +203,12 @@ def without(row: dict, key: str) -> dict:
      "speakers.jsonl line 1: missing required field 'withdrawn'"),
     ([recording("r1", "spk-a")], [speaker("spk-a", withdrawn="no")], [],
      "speakers.jsonl line 1: field 'withdrawn' must be"),
+    ([recording("r1", "spk-a")], [speaker("spk-a", consent_version=5)], [],
+     "speakers.jsonl line 1: field 'consent_version' must be str or null"),
+    ([recording("r1", "spk-a")], [speaker("spk-a"), speaker("spk-b", consent_version="v" * 65)], [],
+     "speakers.jsonl line 2: field 'consent_version' must be 1 to 64 characters"),
+    ([recording("r1", "spk-a")], [speaker("spk-a", consent_version="")], [],
+     "speakers.jsonl line 1: field 'consent_version' must be 1 to 64 characters"),
     ([recording("r1", "spk-a")], [speaker("spk-a")], [{"recording": "r1", "corrected_text": 5, "verdict": "ok"}],
      "validations.jsonl line 1: field 'corrected_text' must be"),
 ])

@@ -7,7 +7,7 @@ import tempfile
 import unicodedata
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -26,6 +26,9 @@ COMPRESSION_RATIO_LIMIT = 100
 
 MANIFEST_FIELDS = {"id": str, "audio": str, "speaker": str, "text": str, "language": str, "script": str, "mode": str}
 SPEAKER_FIELDS = {"speaker": str, "variety": str, "scopes": list, "withdrawn": bool}
+# An export from before the app recorded which consent explanation a speaker heard has no consent_version.
+SPEAKER_OPTIONAL_FIELDS = {"consent_version": (str, type(None))}
+CONSENT_VERSION_LIMIT = 64
 VALIDATION_FIELDS = {"recording": str, "verdict": str}
 VALIDATION_OPTIONAL_FIELDS = {"corrected_text": (str, type(None))}
 
@@ -76,6 +79,14 @@ def type_names(expected: type | tuple[type, ...]) -> str:
     return " or ".join("null" if kind is type(None) else kind.__name__ for kind in types)
 
 
+def check_speaker_row(row: dict, location: str) -> dict:
+    """The row with its consent version, None when it has none, refusing one that is empty or too long."""
+    version = row.setdefault("consent_version", None)
+    if version is not None and not 1 <= len(version) <= CONSENT_VERSION_LIMIT:
+        raise ExportError(f"{location}: field 'consent_version' must be 1 to {CONSENT_VERSION_LIMIT} characters")
+    return row
+
+
 def parse_row(line: str, location: str, required: dict, optional: dict) -> dict:
     """One JSON object with every required field, and every field it has of the expected type."""
     try:
@@ -94,8 +105,9 @@ def parse_row(line: str, location: str, required: dict, optional: dict) -> dict:
     return row
 
 
-def read_jsonl(archive: zipfile.ZipFile, name: str, required: dict, optional: dict | None = None) -> list[dict]:
-    """Checked rows of a JSONL member, which every app export carries even when empty."""
+def read_jsonl(archive: zipfile.ZipFile, name: str, required: dict, optional: dict | None = None,
+               check: Callable[[dict, str], dict] = lambda row, location: row) -> list[dict]:
+    """Checked rows of a JSONL member, which every app export carries even when empty; check may refuse a row."""
     if name not in archive.namelist():
         raise ExportError(f"{name} is missing; the export is incomplete")
     try:
@@ -103,7 +115,7 @@ def read_jsonl(archive: zipfile.ZipFile, name: str, required: dict, optional: di
     except UnicodeDecodeError as error:
         raise ExportError(f"{name}: not valid UTF-8 ({error.reason})") from None
     return [
-        parse_row(line, f"{name} line {number}", required, optional or {})
+        check(parse_row(line, f"{name} line {number}", required, optional or {}), f"{name} line {number}")
         for number, line in enumerate(text.splitlines(), start=1)
         if line.strip()
     ]
@@ -143,7 +155,7 @@ def rejected_recordings(validations: list[dict]) -> set[str]:
 def read_export(archive: zipfile.ZipFile) -> ExportContents:
     """Parse and check every JSONL file of the export."""
     recordings = read_jsonl(archive, "manifest.jsonl", MANIFEST_FIELDS)
-    speaker_rows = read_jsonl(archive, "speakers.jsonl", SPEAKER_FIELDS)
+    speaker_rows = read_jsonl(archive, "speakers.jsonl", SPEAKER_FIELDS, SPEAKER_OPTIONAL_FIELDS, check_speaker_row)
     validations = read_jsonl(archive, "validations.jsonl", VALIDATION_FIELDS, VALIDATION_OPTIONAL_FIELDS)
     return ExportContents(
         recordings=recordings,

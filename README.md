@@ -7,6 +7,12 @@ This repository covers:
 - **Phase 2, baseline:** transcribe consented community clips with existing open models and measure the character error rate.
 - **Phase 4, data preparation:** turn recordings exported from the rlp-app into a training dataset.
 
+## Documentation
+
+- [Data steward's guide](docs/data-steward-guide.md): receive a snapshot or export, keep it safe, import it, handle a withdrawal, and score a model, step by step.
+
+The rest of this README is the command reference.
+
 ## Install
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 or later.

@@ -110,6 +110,26 @@ A recording is excluded, and counted under the first reason that applies, when:
 
 The import fails, and writes nothing to the output directory, if the export is not a readable zip, a JSONL row is not valid JSON or lacks a required field or has one of the wrong type (the error names the file and line), any audio cannot be decoded, or any zip member is larger than 20 MB (JSONL) or 50 MB (anything else) uncompressed or inflates more than 100-fold. The dataset is written into a hidden sibling directory and renamed into place only once complete.
 
+### `split`
+
+Splits a dataset by speaker into `train.jsonl` and a held-out `test.jsonl`, written beside `metadata.jsonl` with the same rows, so `transcribe` and `score` take either as they take `metadata.jsonl`:
+
+```sh
+uv run rlp-asr split datasets/2026-12 --test-fraction 0.2
+```
+
+```text
+train: 27 clip(s), 0.00 h
+test: 3 clip(s), 0.00 h
+dataset sha256: 6c8ca575fd0fdf695d916817845683a605e938cdcdc80a34ec5d73cc54c75a00
+```
+
+- Every clip of a speaker lands on the same side, so no voice is both trained on and tested on.
+- A speaker's side is fixed by a hash of their id, not a random shuffle. A speaker keeps their side when later snapshots add others, so the test set stays comparable across datasets. Running the command again writes identical files.
+- `--test-fraction` (default 0.2) is the expected share of speakers held out, not an exact one. With few speakers the actual share can be far from it; the output gives the clips and hours on each side.
+- The command refuses, writing nothing, if either side would be empty.
+- The dataset digest is a SHA-256 over the sorted metadata rows and each audio file's SHA-256. It changes if any row or any byte of audio changes, so it names exactly which recordings a model was trained or tested on. The output names no speaker.
+
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:

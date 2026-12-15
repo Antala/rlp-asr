@@ -196,7 +196,7 @@ trained 10 step(s) on mps in 8.6 s, final loss 4.3883
 - Every weight is trained with AdamW at a constant `--lr` (default 1e-5). Clips are batched by similar length so that each batch holds at most `--batch-seconds` of padded audio (default 60); `--accumulate` batches make one step (default 1). `--steps` has no default.
 - `--device` is `auto` (CUDA, then Apple MPS, then CPU) or one of `cuda`, `mps`, `cpu`.
 - Training prints only step, loss and time.
-- `--out` receives the checkpoint (`model.safetensors`, `config.json`), the base's `vocab.json`, and `training.json`: the base and its revision, the training split's digest (computed as `split` computes the dataset digest), the clip count and hours, the settings, the device and the timing, and `base_training`: when the base is an earlier run, that run's training split digest followed by its own `base_training`, so every split behind a model can be traced. It holds no speaker, recording or text. A run is derived from every speaker in the split: delete it as you would the dataset when one withdraws.
+- `--out` receives the checkpoint (`model.safetensors`, `config.json`), the base's `vocab.json`, and `training.json`: the base and its revision, the training split's digest (computed as `split` computes the dataset digest), the clip count and hours, the settings, the device and the timing, and `base_training`: when the base is an earlier run, that run's training split digest followed by its own `base_training`, so every split behind a model can be traced. It holds no speaker, recording or text. `--out` also receives `speakers.txt`: the speaker id of every clip in the split and, when the base is an earlier run, every id in that run's `speakers.txt`, one per line, sorted. [`trained-on`](#trained-on) reads it. A clip without a speaker is refused, and so is a base run without a `speakers.txt`. A run is derived from every speaker in the split: delete it as you would the dataset when one withdraws.
 
 Measured on an M4 Max (MPS), base `hf-audio/omniasr-ctc-300m-v2`, generated 4–8 s clips in batches of up to 32 s: 0.53 s a step after the first, which took 3.8 s. The output above is from that run, less the model's loading messages.
 
@@ -213,9 +213,9 @@ exported 10288 tokens to exports/2026-12
 decoded a generated 1 s tone: ''
 ```
 
-- The run must be a directory that `fine-tune` wrote, holding `config.json`, `vocab.json` and `training.json`. An `--out` directory that is not empty is refused.
+- The run must be a directory that `fine-tune` wrote, holding `config.json`, `vocab.json`, `training.json` and `speakers.txt`. An `--out` directory that is not empty is refused.
 - The model is exported as sherpa-onnx exports Omnilingual CTC: raw 16 kHz samples in, one row of logits per 20 ms frame out, ONNX opset 14, with MatMul weights dynamically quantised to 8 bits. The model takes samples as they are; sherpa-onnx normalises each clip at runtime, as the feature extractor did in training.
-- `--out` receives `model.int8.onnx`, `tokens.txt` (each token and its id, in id order, from the run's `vocab.json`) and a copy of the run's `training.json`, so an export can be traced to the splits it was trained on. Delete an export as you would its run when a speaker withdraws.
+- `--out` receives `model.int8.onnx`, `tokens.txt` (each token and its id, in id order, from the run's `vocab.json`) and copies of the run's `training.json` and `speakers.txt`, so an export can be traced to the splits and speakers it was trained on. Delete an export as you would its run when a speaker withdraws.
 - The command fails if the model's output size differs from the number of tokens, or if the result does not load and decode in sherpa-onnx.
 
 Measured on an M4 Max: exporting stock `hf-audio/omniasr-ctc-300m-v2` took 10 s. Its `tokens.txt` is byte-identical to sherpa-onnx's v2 release, and its transcripts of that release's four `test_wavs` equal the release model's.
@@ -245,10 +245,11 @@ wrote the pack entry and model card for karenni-ctc-2026-12 (350 MB) to release/
   - `asr-model.json`: the entry, with exactly the keys the app reads: `id`, `languages`, `url`, `files` (each file's `name`, `bytes` and lower-case hex `sha256`), `licence`, and `size_mb`, the total size in mebibytes rounded up, as the app shows it. The stock model's two files give 349.
   - `MODEL_CARD.md`: the base and its revision, the training split's digest and the digests behind the base, the training clip count, hours and settings, the comparison's digests and both models' rates, the approver as given, the licence and the day. It names no speaker, recording, text or local path, and states no speaker count.
     TODO(community): whether the card may state the number of speakers.
+  - Copies of the export's `training.json` and `speakers.txt`, so [`trained-on`](#trained-on) can trace the release. They are the steward's record and are never published. Keep them for as long as the model is in use, as a downloaded model cannot be recalled and a later withdrawal must still be traced to it.
 
 Then, by hand, publish the files and offer them to phones:
 
-1. Create the release with the two model files, the card as its notes:
+1. Create the release with the two model files, the card as its notes. Upload nothing else: `speakers.txt` lists speaker ids and `training.json` is the steward's record.
 
    ```sh
    gh release create karenni-ctc-2026-12 -R Antala/rlp-asr --title karenni-ctc-2026-12 \
@@ -260,27 +261,26 @@ Then, by hand, publish the files and offer them to phones:
 
 ### `trained-on`
 
-Lists the datasets that hold a speaker and every model trained on them, so a withdrawal reaches each one:
+Lists every model trained on a speaker, and optionally the datasets that still hold them, so a withdrawal reaches each one:
 
 ```sh
-uv run rlp-asr trained-on spk-000000 --datasets datasets --models runs exports release
+uv run rlp-asr trained-on spk-000000 --models runs exports release --datasets datasets
 ```
 
 ```text
-datasets/2026-12/metadata.jsonl sha256 e28f23fc957c5efa02bb0b7460ac3f01c2f8f5b92a200451fde2f0d46270b084
-datasets/2026-12/train.jsonl sha256 457c12f424f906f3c5b2a4763fabe051572ef8feba32736f7794dc1e4fe1d529
-runs/2026-12 trained on datasets/2026-12/train.jsonl
-exports/2026-12 trained on datasets/2026-12/train.jsonl
-release/karenni-ctc-2026-12 trained on datasets/2026-12/train.jsonl
+dataset holding them: datasets/2026-12
+model trained on them: runs/2026-12
+model trained on them: exports/2026-12
+model trained on them: release/karenni-ctc-2026-12
 ```
 
-That output is from a generated dataset and hand-written training records.
+That output is from a generated dataset and a run whose training was skipped.
 
-- `--datasets` and `--models` each take directories, searched for datasets (a directory holding `metadata.jsonl`) and for models (a directory holding `training.json`: a run, an export or a release). A path holding none is an error, so a mistyped path cannot pass for "nothing found".
-- In each dataset, `metadata.jsonl`, `train.jsonl` and `test.jsonl` are read. Each that holds the speaker is listed with its digest, computed as `fine-tune` computes the digest of the split it trains on.
-- A model is listed as `trained on` a file when its `training.json` records that file's digest, and as `built on a model trained on` it when the digest is in its `base_training`. The match is by digest, so it is exact: a dataset changed or re-split since a model was trained on it no longer matches. Run `trained-on` before deleting or re-importing anything.
-- A speaker only in `test.jsonl` trained no model, and the output says so instead of listing models. An unknown speaker gives `no dataset holds this speaker`. Either way the command succeeds.
-- The output names directories and digests only: no other speaker, recording or text.
+- `--models` takes directories, searched for models: a run, an export or a release, each a directory holding `training.json`. A model is listed when its `speakers.txt` holds the speaker. That list includes the speakers behind its base, so a model built on an earlier run is listed too.
+- The trace needs no dataset, so it still works after the datasets a model was trained on are deleted. It does need each model's `speakers.txt`: a model directory without one is an error, as is a path holding no model, so a mistyped path cannot pass for "nothing found".
+- `--datasets`, optional, takes directories searched for datasets (a directory holding `metadata.jsonl`) and lists those whose metadata still holds the speaker, for deletion.
+- A speaker who trained no model, such as one held out in `test.jsonl`, gives `no model here was trained on this speaker`; with `--datasets`, one in no dataset gives `no dataset here holds this speaker`. Either way the command succeeds.
+- The output names directories only: no other speaker, recording or text.
 
 ## Data safety
 

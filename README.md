@@ -220,6 +220,44 @@ decoded a generated 1 s tone: ''
 
 Measured on an M4 Max: exporting stock `hf-audio/omniasr-ctc-300m-v2` took 10 s. Its `tokens.txt` is byte-identical to sherpa-onnx's v2 release, and its transcripts of that release's four `test_wavs` equal the release model's.
 
+### `release`
+
+Writes the app pack's `asr_models` entry and a model card for an export that has been compared and approved. It uploads nothing and changes no pack.
+
+```sh
+uv run rlp-asr release exports/2026-12 --id karenni-ctc-2026-12 \
+  --url https://github.com/Antala/rlp-asr/releases/download/karenni-ctc-2026-12 \
+  --licence <licence> --languages kyu --comparison comparison.json \
+  --approved-by "<approver>" --out release/karenni-ctc-2026-12
+```
+
+```text
+wrote the pack entry and model card for karenni-ctc-2026-12 (350 MB) to release/karenni-ctc-2026-12
+```
+
+- `--approved-by`, `--licence` and `--comparison` have no defaults, and a blank approver or licence is refused.
+  TODO(community): who approves a release. `docs/stewardship.md` in rlp-software proposes Antala and the community guardians.
+  TODO(community): the licence of fine-tuned weights, and whether they may be published at all.
+- The comparison must be the `comparison.json` that `compare` wrote with this export as `--candidate`: the SHA-256 it recorded for the candidate's `model.int8.onnx` must match the export's.
+- `--id` must be new: the app installs a model into a directory named by its id and checks only that the files are there, so the base's id or the stock pack model's id (`omnilingual-300m-int8`) is refused. It must be lower-case letters, digits, `.`, `_` or `-`.
+- `--url` is the https base URL the files will be downloaded from. The app fetches each file from `<url>/<file name>`, so a GitHub release's download URL, `https://github.com/Antala/rlp-asr/releases/download/<tag>`, works as it is.
+- `--out` must be empty or not yet exist. It receives:
+  - `asr-model.json`: the entry, with exactly the keys the app reads: `id`, `languages`, `url`, `files` (each file's `name`, `bytes` and lower-case hex `sha256`), `licence`, and `size_mb`, the total size in mebibytes rounded up, as the app shows it. The stock model's two files give 349.
+  - `MODEL_CARD.md`: the base and its revision, the training split's digest and the digests behind the base, the training clip count, hours and settings, the comparison's digests and both models' rates, the approver as given, the licence and the day. It names no speaker, recording, text or local path, and states no speaker count.
+    TODO(community): whether the card may state the number of speakers.
+
+Then, by hand, publish the files and offer them to phones:
+
+1. Create the release with the two model files, the card as its notes:
+
+   ```sh
+   gh release create karenni-ctc-2026-12 -R Antala/rlp-asr --title karenni-ctc-2026-12 \
+     --notes-file release/karenni-ctc-2026-12/MODEL_CARD.md \
+     exports/2026-12/model.int8.onnx exports/2026-12/tokens.txt
+   ```
+
+2. In rlp-app, open a pull request that puts `asr-model.json` first in `asr_models` of the language's pack, such as `assets/languages/karenni.json`. The app transcribes with the first installed model in pack order, so a model listed after the stock one is not used on a phone that has both. The pack is bundled, so the model reaches phones with the next app build.
+
 ## Data safety
 
 Recordings come from refugees whose families may still be in a conflict zone. The import enforces these rules, and tests cover each one:

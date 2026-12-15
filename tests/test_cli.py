@@ -66,6 +66,46 @@ def test_transcribe_command_explains_missing_model(write_wav, tmp_path, capsys):
     assert "fetch-model" in capsys.readouterr().err
 
 
+def test_transcribe_command_takes_a_local_model_directory(write_wav, tmp_path):
+    from conftest import TINY_TOKENS, write_tiny_model
+
+    clip = write_wav("clip.wav", 1.0)
+    output = tmp_path / "h.jsonl"
+    model = write_tiny_model(tmp_path / "model", dominant=4)
+    assert main(["transcribe", str(clip), "--model-dir", str(model), "--output", str(output)]) == 0
+    assert json.loads(output.read_text()) == {"audio": str(clip), "hypothesis": TINY_TOKENS[4]}
+
+
+def test_transcribe_command_names_what_a_model_directory_lacks(write_wav, tmp_path, capsys):
+    clip = write_wav("clip.wav", 0.5)
+    assert main(["transcribe", str(clip), "--model-dir", str(tmp_path)]) == 1
+    assert "model.int8.onnx" in capsys.readouterr().err
+
+
+def test_transcribe_command_takes_a_model_or_a_model_directory_not_both(write_wav, tmp_path, capsys):
+    clip = write_wav("clip.wav", 0.5)
+    with pytest.raises(SystemExit) as exit:
+        main(["transcribe", str(clip), "--model", "omnilingual-300m-int8", "--model-dir", str(tmp_path)])
+    assert exit.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_check_model_command_reports_vocabulary_and_decode(tmp_path, capsys):
+    from conftest import TINY_TOKENS, write_tiny_model
+
+    assert main(["check-model", str(write_tiny_model(tmp_path / "model"))]) == 0
+    out = capsys.readouterr().out
+    assert f"vocab_size {len(TINY_TOKENS)}" in out and TINY_TOKENS[3] in out
+
+
+def test_check_model_command_refuses_a_mismatched_vocabulary_in_one_line(tmp_path, capsys):
+    from conftest import write_tiny_model
+
+    assert main(["check-model", str(write_tiny_model(tmp_path / "model", vocab_size=99))]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and error.count("\n") == 1 and "vocab_size 99" in error
+
+
 def test_import_export_command_reports_exclusions(tmp_path, capsys):
     from test_import_export import recording, speaker, write_export
 

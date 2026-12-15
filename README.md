@@ -49,11 +49,31 @@ Audio is downmixed to mono and resampled to 16 kHz. Output is JSONL of `{"audio"
 ```sh
 uv run rlp-asr transcribe clips/ -o hypotheses.jsonl
 uv run rlp-asr transcribe dataset/metadata.jsonl -o hypotheses.jsonl
+uv run rlp-asr transcribe dataset/test.jsonl --model-dir exports/my-model -o hypotheses.jsonl
 ```
 
 - The Omnilingual CTC models take no language hint. They cover Western Kayah in Kayah Li script (`kyu_Kali`); Eastern Kayah (`eky`) is not supported.
 - Clips of 40 s or longer are refused, not truncated, because the model accepts only shorter clips. The command names each refused clip and exits with status 1. Split long recordings first.
 - Audio that cannot be decoded is refused the same way; the other clips are still transcribed.
+- `--model-dir <dir>` transcribes with a local model instead of `--model`: a directory holding `model.int8.onnx` and `tokens.txt` in the sherpa-onnx Omnilingual CTC format, such as a fine-tuned export. Run `check-model` on it first.
+
+### `check-model`
+
+Checks a local model directory before it is used or released:
+
+```sh
+uv run rlp-asr check-model ~/.cache/rlp-asr/models/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-int8-2025-11-12
+```
+
+```text
+vocab_size 9812 matches tokens.txt
+decoded a generated 1 s tone: ''
+```
+
+- The directory must hold `model.int8.onnx` and `tokens.txt`.
+- The model's `vocab_size` metadata must equal the number of lines in `tokens.txt`.
+- The model must load in sherpa-onnx and decode a generated 1 s tone without error. What it decodes is printed but not judged; a tone is not speech, so an empty result is normal. Accuracy comes only from `score`.
+- On any failure the command prints one `error:` line and exits with status 1.
 
 ### `score`
 

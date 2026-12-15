@@ -19,7 +19,8 @@ def test_export_writes_a_model_sherpa_decodes_with_its_tokens_and_training_recor
 
     assert main(["export", str(run), "--out", str(out)]) == 0
 
-    assert sorted(path.name for path in out.iterdir()) == ["model.int8.onnx", "tokens.txt", "training.json"]
+    assert sorted(path.name for path in out.iterdir()) == ["model.int8.onnx", "speakers.txt", "tokens.txt", "training.json"]
+    assert (out / "speakers.txt").read_bytes() == (run / "speakers.txt").read_bytes()
     lines = (out / "tokens.txt").read_text(encoding="utf-8").splitlines()
     assert lines == [f"{token} {index}" for token, index in sorted(TINY_VOCABULARY.items(), key=lambda item: item[1])]
     assert (out / "training.json").read_bytes() == (run / "training.json").read_bytes()

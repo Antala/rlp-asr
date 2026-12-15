@@ -15,6 +15,7 @@ def write_run(directory: Path) -> Path:
     (directory / "config.json").write_text("{}", encoding="utf-8")
     (directory / "vocab.json").write_text(json.dumps(TINY_VOCABULARY, ensure_ascii=False), encoding="utf-8")
     (directory / "training.json").write_text(json.dumps({"base": "base", "train_split_sha256": "a" * 64}), encoding="utf-8")
+    (directory / "speakers.txt").write_text("spk-000001\n", encoding="utf-8")
     return directory
 
 
@@ -34,7 +35,7 @@ def test_a_vocabulary_whose_ids_are_not_0_to_n_is_refused(vocabulary):
         export.tokens_text(vocabulary)
 
 
-@pytest.mark.parametrize("missing", ["vocab.json", "training.json", "config.json"])
+@pytest.mark.parametrize("missing", ["vocab.json", "training.json", "speakers.txt", "config.json"])
 def test_export_refuses_a_run_missing_a_file(missing, tmp_path, without_torch, capsys):
     run = write_run(tmp_path / "run")
     (run / missing).unlink()

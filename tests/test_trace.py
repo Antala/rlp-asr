@@ -24,6 +24,7 @@ def write_run(directory: Path, train_split_sha256: str, base_training: list[str]
               "seed": 0, "device": "cpu", "seconds": 1.0, "seconds_per_step": 1.0, "final_loss": 1.0,
               "base_training": base_training}
     (directory / "training.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    (directory / "speakers.txt").write_text("", encoding="utf-8")
     return directory
 
 
@@ -32,6 +33,7 @@ def write_export(directory: Path, run: Path) -> Path:
     (directory / "model.int8.onnx").write_bytes(b"stand-in model")
     (directory / "tokens.txt").write_text("<s> 0\n", encoding="utf-8")
     (directory / "training.json").write_bytes((run / "training.json").read_bytes())
+    (directory / "speakers.txt").write_bytes((run / "speakers.txt").read_bytes())
     return directory
 
 

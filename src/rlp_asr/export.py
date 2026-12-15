@@ -9,11 +9,11 @@ import tempfile
 from pathlib import Path
 
 from rlp_asr.audio import TARGET_SAMPLE_RATE
-from rlp_asr.fine_tune import TRAINING_FILE, VOCABULARY_FILE, import_train_extra
+from rlp_asr.fine_tune import SPEAKERS_FILE, TRAINING_FILE, VOCABULARY_FILE, import_train_extra
 
 MODEL_FILE = "model.int8.onnx"
 TOKENS_FILE = "tokens.txt"
-RUN_FILES = ("config.json", VOCABULARY_FILE, TRAINING_FILE)
+RUN_FILES = ("config.json", VOCABULARY_FILE, TRAINING_FILE, SPEAKERS_FILE)
 OPSET = 14
 
 
@@ -66,7 +66,10 @@ def export_onnx(run: Path, destination: Path, metadata: dict[str, str]) -> None:
 
 
 def export(run: Path, out: Path) -> int:
-    """Write `model.int8.onnx`, `tokens.txt` and a copy of the run's `training.json` into `out`; returns the token count."""
+    """Write `model.int8.onnx`, `tokens.txt` and copies of the run's `training.json` and `speakers.txt` into `out`.
+
+    Returns the token count.
+    """
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(f"{out} is not empty; export writes into a new directory")
     missing = [name for name in RUN_FILES if not (run / name).is_file()]
@@ -90,5 +93,6 @@ def export(run: Path, out: Path) -> int:
                                       weight_type=quantization.QuantType.QUInt8)
     check_output_dimension(out / MODEL_FILE, len(vocabulary))
     (out / TOKENS_FILE).write_text(tokens, encoding="utf-8")
-    shutil.copyfile(run / TRAINING_FILE, out / TRAINING_FILE)
+    for name in (TRAINING_FILE, SPEAKERS_FILE):
+        shutil.copyfile(run / name, out / name)
     return len(vocabulary)

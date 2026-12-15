@@ -20,7 +20,10 @@ mms = [
     "transformers>=4.45",
 ]
 # Fine-tuning Omnilingual CTC; OmniASRForCTC is in transformers 5.27.1 and absent in 5.22.0.
+# Export quantises with onnxruntime, as sherpa-onnx's own export does.
 train = [
+    "onnx>=1.23",
+    "onnxruntime>=1.20",
     "torch>=2.6",
     "transformers>=5.27.1",
 ]

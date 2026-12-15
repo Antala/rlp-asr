@@ -9,9 +9,10 @@ from pathlib import Path
 from rlp_asr.import_export import import_export
 from rlp_asr.model_check import check_model
 from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_files, model_files
-from rlp_asr.scoring import score_pairs
-from rlp_asr.split import split_dataset
-from rlp_asr.transcribe import Recogniser, SherpaOnnxRecogniser, collect_audio_items, transcribe_items
+from rlp_asr.scoring import ScoreResult, score_pairs
+from rlp_asr.split import dataset_digest, digest_rows, split_dataset
+from rlp_asr.transcribe import (Recogniser, SherpaOnnxRecogniser, collect_audio_items, manifest_items,
+                                transcribe_items)
 
 MMS_MODEL = "mms-1b-all-kyu"
 
@@ -42,6 +43,20 @@ def create_recogniser(name: str, cache: Path, threads: int) -> Recogniser:
         return MmsRecogniser()
     model, tokens = model_files(MODELS[name], cache)
     return SherpaOnnxRecogniser(model, tokens, threads)
+
+
+def load_recogniser(source: str, cache: Path, threads: int) -> Recogniser:
+    """A registry model by name, or else a local model directory."""
+    if source in MODELS or source == MMS_MODEL:
+        return create_recogniser(source, cache, threads)
+    return SherpaOnnxRecogniser(*model_directory_files(Path(source)), threads)
+
+
+def model_label(source: str) -> str:
+    """A registry model's name or a model directory's own name, never the path above it."""
+    if source in MODELS or source == MMS_MODEL:
+        return source
+    return Path(source).resolve().name
 
 
 def run_transcribe(arguments: argparse.Namespace) -> int:
@@ -100,6 +115,45 @@ def run_score(arguments: argparse.Namespace) -> int:
             ],
         }
         arguments.output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0
+
+
+def score_model(test_split: Path, references: dict[str, str], recogniser: Recogniser) -> ScoreResult:
+    """Transcribe every clip of the test split with one model and score it; a refused clip fails the comparison."""
+    results, refused = transcribe_items(manifest_items(test_split), recogniser)
+    if refused:
+        raise ValueError(f"{len(refused)} clip(s) refused; a comparison needs every clip of the test split")
+    hypotheses = {row["audio"]: row["hypothesis"] for row in results}
+    return score_pairs((audio, text, hypotheses[audio]) for audio, text in references.items())
+
+
+def run_compare(arguments: argparse.Namespace) -> int:
+    test_split = arguments.test_split
+    dataset = test_split.parent
+    rows = read_jsonl(test_split)
+    references = reference_texts(rows)
+    test_split_digest = digest_rows(dataset, rows)
+    full_digest = dataset_digest(dataset)
+
+    scores = {}
+    for role, source in (("baseline", arguments.baseline), ("candidate", arguments.candidate)):
+        recogniser = load_recogniser(source, arguments.cache, arguments.threads)
+        result = score_model(test_split, references, recogniser)
+        scores[role] = {"model": model_label(source), "character_error_rate": result.character_error_rate,
+                        "word_error_rate": result.word_error_rate}
+    comparison = {
+        "clips": len(references),
+        "test_split_sha256": test_split_digest,
+        "dataset_sha256": full_digest,
+        **scores,
+        "candidate_minus_baseline": {
+            rate: scores["candidate"][rate] - scores["baseline"][rate] for rate in ("character_error_rate", "word_error_rate")
+        },
+    }
+    arguments.output.write_text(json.dumps(comparison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for role, score in scores.items():
+        print(f"{role} {score['model']} ({len(references)} clips)\tCER {score['character_error_rate']:.2%}"
+              f"\tWER {score['word_error_rate']:.2%}")
     return 0
 
 
@@ -162,6 +216,16 @@ def build_parser() -> argparse.ArgumentParser:
     score.add_argument("--keep-punctuation", action="store_true", help="score punctuation as characters")
     score.add_argument("--output", type=Path, help="write per-clip and overall scores as JSON")
     score.set_defaults(run=run_score)
+
+    compare = commands.add_parser("compare", help="score a baseline and a candidate model on a held-out test split")
+    compare.add_argument("test_split", type=Path, help="a test.jsonl that `split` wrote beside metadata.jsonl")
+    model_help = "a registry model name or a local directory holding model.int8.onnx and tokens.txt"
+    compare.add_argument("--baseline", required=True, help=model_help)
+    compare.add_argument("--candidate", required=True, help=model_help)
+    compare.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
+    compare.add_argument("--threads", type=int, default=4)
+    compare.add_argument("--output", type=Path, required=True, help="where to write comparison.json")
+    compare.set_defaults(run=run_compare)
 
     importer = commands.add_parser("import-export", help="convert an rlp-app export zip into a training dataset")
     importer.add_argument("export", type=Path)

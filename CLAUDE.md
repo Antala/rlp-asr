@@ -1,6 +1,6 @@
 # rlp-asr
 
-The Refugee Language Project's speech model CLI: fetch and run models, score them, and turn rlp-app exports into consented training datasets. The workspace rules, above all on community data, are in `Antala/rlp-software`'s `CLAUDE.md`. The README documents each command.
+The Refugee Language Project's speech model CLI: fetch and run models, score them, and turn rlp-app exports into consented training datasets. Its community data rules, at the end, outrank every other rule here. The README documents each command.
 
 ```
 src/rlp_asr/cli.py            the four commands
@@ -16,3 +16,13 @@ Verify with `make test` (pytest) and `make coverage` (80% floor).
 - Tests use generated audio and made-up text. Never commit a recording, a transcript or an export, and never commit a dataset built from one.
 - Model weights are downloaded, not committed. MMS is CC-BY-NC and stays an optional extra.
 - A model's accuracy is claimed only from a `score` run, with its clip set named.
+
+## Community data
+
+The people whose voices this project collects are refugees, some with family in an active conflict zone. Their safety outranks every other goal here.
+
+- Recordings, transcripts, consent, exports and anything else from a speaker never go into git, an issue, a PR, a log or a message. Test with generated audio and made-up text.
+- No names, locations, phone numbers, device ids or clock times attach to a recording. A speaker is a random id issued at consent.
+- A speaker who withdraws is removed everywhere: on the phone, on the server, in exports and in any dataset built from them.
+- Nothing is collected until the community has agreed the variety, script and data licence. Choices the community has not made are TODOs, not defaults.
+- Community contacts are named in the repository only once they have agreed to it.

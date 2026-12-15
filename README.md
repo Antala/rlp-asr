@@ -1,6 +1,6 @@
 # rlp-asr
 
-Speech recognition baseline and dataset tools for the [Refugee Language Project](../rlp-software). The first language is Karenni (Kayah).
+Speech recognition baseline and dataset tools for the Refugee Language Project, with templates for consent and stewardship in [rlp-docs](https://github.com/Antala/rlp-docs). The first language is Karenni (Kayah).
 
 This repository covers:
 

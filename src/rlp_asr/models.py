@@ -61,3 +61,13 @@ def fetch_model(spec: ModelSpec, cache: Path = DEFAULT_CACHE) -> tuple[Path, Pat
         shutil.rmtree(cache / spec.directory, ignore_errors=True)
         (Path(staging) / spec.directory).rename(cache / spec.directory)
     return model_files(spec, cache)
+
+
+def model_directory_files(directory: Path) -> tuple[Path, Path]:
+    """Paths of a local model directory's `model.int8.onnx` and `tokens.txt`; raises naming any that is missing."""
+    model = directory / "model.int8.onnx"
+    tokens = directory / "tokens.txt"
+    missing = [path.name for path in (model, tokens) if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(f"{directory} has no {' or '.join(missing)}")
+    return model, tokens

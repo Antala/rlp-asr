@@ -7,7 +7,8 @@ from collections import Counter
 from pathlib import Path
 
 from rlp_asr.import_export import import_export
-from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_files
+from rlp_asr.model_check import check_model
+from rlp_asr.models import DEFAULT_CACHE, MODELS, fetch_model, model_directory_files, model_files
 from rlp_asr.scoring import score_pairs
 from rlp_asr.split import split_dataset
 from rlp_asr.transcribe import Recogniser, SherpaOnnxRecogniser, collect_audio_items, transcribe_items
@@ -48,11 +49,20 @@ def run_transcribe(arguments: argparse.Namespace) -> int:
     if not items:
         print("no audio found", file=sys.stderr)
         return 1
-    recogniser = create_recogniser(arguments.model, arguments.cache, arguments.threads)
+    if arguments.model_dir:
+        recogniser = SherpaOnnxRecogniser(*model_directory_files(arguments.model_dir), arguments.threads)
+    else:
+        recogniser = create_recogniser(arguments.model, arguments.cache, arguments.threads)
     results, refused = transcribe_items(items, recogniser)
     write_jsonl(results, arguments.output)
     print(f"transcribed {len(results)}, refused {len(refused)}", file=sys.stderr)
     return 1 if refused else 0
+
+
+def run_check_model(arguments: argparse.Namespace) -> int:
+    transcript = check_model(arguments.directory, arguments.threads)
+    print(f"decoded a generated 1 s tone: {transcript!r}")
+    return 0
 
 
 def reference_texts(rows: list[dict]) -> dict[str, str]:
@@ -133,11 +143,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     transcribe = commands.add_parser("transcribe", help="transcribe audio files, directories or a manifest.jsonl")
     transcribe.add_argument("inputs", nargs="+", type=Path)
-    transcribe.add_argument("--model", choices=[*sorted(MODELS), MMS_MODEL], default="omnilingual-300m-int8")
+    source = transcribe.add_mutually_exclusive_group()
+    source.add_argument("--model", choices=[*sorted(MODELS), MMS_MODEL], default="omnilingual-300m-int8")
+    source.add_argument("--model-dir", type=Path, help="a local directory holding model.int8.onnx and tokens.txt")
     transcribe.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     transcribe.add_argument("--threads", type=int, default=4)
     transcribe.add_argument("--output", "-o", default="-", help="JSONL of {audio, hypothesis}; - for stdout")
     transcribe.set_defaults(run=run_transcribe)
+
+    checker = commands.add_parser("check-model", help="check that a local model directory loads and decodes")
+    checker.add_argument("directory", type=Path, help="a directory holding model.int8.onnx and tokens.txt")
+    checker.add_argument("--threads", type=int, default=4)
+    checker.set_defaults(run=run_check_model)
 
     score = commands.add_parser("score", help="character and word error rates")
     score.add_argument("hypotheses", type=Path, help="JSONL of {audio, hypothesis}")

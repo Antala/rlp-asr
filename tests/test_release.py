@@ -179,3 +179,39 @@ def test_release_refuses_an_output_directory_that_is_not_empty(tmp_path, capsys)
     assert main(release_arguments(tmp_path)) == 1
     assert "not empty" in capsys.readouterr().err
     assert (tmp_path / "release" / "asr-model.json").read_text(encoding="utf-8") == "earlier"
+
+
+def release_card(tmp_path, training: dict) -> str:
+    export = write_export(tmp_path / "exports" / "2026-12")
+    (export / "training.json").write_text(json.dumps(training), encoding="utf-8")
+    comparison = json.loads(write_comparison(tmp_path / "comparison.json",
+                                             file_sha256(export / "model.int8.onnx")).read_text())
+    release.release(export, comparison, tmp_path / "release", release.Release(
+        id="karenni-ctc-2026-12", url=f"{RELEASES}/karenni-ctc-2026-12", licence="Apache-2.0", languages=["kyu"],
+        approved_by="community guardians", day=date(2026, 12, 15)))
+    return (tmp_path / "release" / "MODEL_CARD.md").read_text(encoding="utf-8")
+
+
+def test_model_card_describes_the_recipe_a_run_recorded(tmp_path):
+    card = release_card(tmp_path, {**TRAINING, "learning_rate": 1e-6, "warmup_fraction": 0.1,
+                                   "freeze_feature_encoder": True, "dropout": 0.0})
+
+    assert "peak learning rate 1e-06" in card
+    assert "warm-up over 10% of steps, then linear decay to zero" in card
+    assert "feature encoder frozen" in card
+    assert "dropout 0.0" in card
+
+
+def test_model_card_says_a_trained_feature_encoder_was_trained(tmp_path):
+    card = release_card(tmp_path, {**TRAINING, "warmup_fraction": 0.0, "freeze_feature_encoder": False,
+                                   "dropout": 0.0})
+
+    assert "feature encoder trained" in card
+    assert "no warm-up, linear decay to zero" in card
+
+
+def test_model_card_marks_recipe_settings_an_older_run_did_not_record(tmp_path):
+    card = release_card(tmp_path, TRAINING)
+
+    assert "peak learning rate 1e-05" in card
+    assert card.count("not recorded") == 3

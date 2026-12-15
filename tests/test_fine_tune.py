@@ -421,3 +421,13 @@ def test_a_failed_run_leaves_an_empty_output_directory_it_was_given(tmp_path, mo
 def test_ctc_text_collapses_repeats_and_drops_blank_and_special_tokens(ids, text):
     tokens = {index: token for token, index in TINY_VOCABULARY.items()}
     assert fine_tune.ctc_text(ids, tokens) == text
+
+
+def test_fine_tune_refuses_an_empty_held_out_split(tmp_path, fake_train, capsys):
+    train_split = write_train_split(tmp_path / "d")
+    test_split = train_split.parent / "test.jsonl"
+    test_split.write_text("", encoding="utf-8")
+    assert main(["fine-tune", str(train_split), "--base", str(write_base(tmp_path / "base")), "--out",
+                 str(tmp_path / "run"), "--steps", "2", "--eval-every", "1", "--eval", str(test_split)]) == 1
+    assert "no clips" in capsys.readouterr().err
+    assert not fake_train

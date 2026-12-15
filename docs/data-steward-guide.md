@@ -38,7 +38,7 @@ uv run rlp-asr --help
 ```
 
 ```text
-usage: rlp-asr [-h] {fetch-model,transcribe,score,import-export} ...
+usage: rlp-asr [-h] {fetch-model,transcribe,score,import-export,split} ...
 …
 ```
 
@@ -213,6 +213,14 @@ overall (2 clips)	CER 100.00%	WER 100.00%
 The character error rate (CER) is roughly the share of characters the model got wrong; the word error rate (WER) is the same for words. Lower is better; 0% is perfect. Here the model heard nothing in the generated tones, so every character is wrong. `scores.json` holds the same numbers in a form other tools can read.
 
 An optional second model, Meta MMS, can be installed with `uv sync --extra mms` and used with `--model mms-1b-all-kyu`. Its licence allows internal evaluation only, never redistribution, and it downloads about 4 GB on first use.
+
+**Hold out a test set.** Before a model is trained on a dataset, set aside some speakers whose recordings it never hears, so it can be tested fairly on them:
+
+```sh
+uv run rlp-asr split datasets/2026-12-15 --test-fraction 0.2
+```
+
+This writes `train.jsonl` and `test.jsonl` inside the dataset folder, so they are deleted with it when someone withdraws. A speaker stays on the same side in every later dataset. The command prints the clips and hours on each side, and a dataset digest: a fingerprint that changes if any recording or text changes, used to record which recordings a model was trained on. Run `transcribe` and `score` on `test.jsonl` to measure a model on the held-out speakers only.
 
 ## What the tool does not do yet
 

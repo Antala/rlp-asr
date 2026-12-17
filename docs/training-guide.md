@@ -266,8 +266,8 @@ Each step here is by hand, after approval. None was done for the test.
      exports/2026-12/model.int8.onnx exports/2026-12/tokens.txt
    ```
 
-2. **Open a pull request in [rlp-app](https://github.com/Antala/rlp-app)** that puts `asr-model.json` **first** in `asr_models` of the language's pack, `assets/languages/karenni.json`. A phone transcribes with the first installed model in pack order, so a model listed after the stock one is never used on a phone that has both. The same pull request updates the test "settings offer to remove a partial model download" in `test/ui/screens_test.dart`, which assumes the bundled pack lists one model (`pack.asrModels.single`).
-3. **Build and release the app.** The pack is bundled in the app, so the model reaches phones only with the next app build. Each phone then offers it to download in Settings.
+2. **Add the model to the language's pack.** Put `asr-model.json` **first** in its `asr_models`, in Karenni's case in [rlp-app](https://github.com/Antala/rlp-app)'s `packs/karenni/pack.json`, and give the pack a new `version`. A phone transcribes with the first installed model in pack order, so a model listed after the stock one is never used on a phone that has both. The rlp-app test "settings offer to remove a partial model download" in `test/ui/screens_test.dart` assumes the Karenni pack lists one model (`pack.asrModels.single`), so update it in the same pull request.
+3. **Publish the new pack version** on the community's server, from the dashboard's Language pack page (`make pack PACK=karenni` in rlp-app builds the zip). No app release is needed. A phone that has the new version offers the model to download in Settings.
 
 ## When a speaker withdraws
 

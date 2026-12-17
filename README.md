@@ -263,7 +263,7 @@ Then, by hand, publish the files and offer them to phones:
      exports/2026-12/model.int8.onnx exports/2026-12/tokens.txt
    ```
 
-2. In rlp-app, open a pull request that puts `asr-model.json` first in `asr_models` of the language's pack, such as `assets/languages/karenni.json`. The app transcribes with the first installed model in pack order, so a model listed after the stock one is not used on a phone that has both. The pack is bundled, so the model reaches phones with the next app build.
+2. Put `asr-model.json` first in `asr_models` of the language's pack, such as rlp-app's `packs/karenni/pack.json`, and give the pack a new `version`. The app transcribes with the first installed model in pack order, so a model listed after the stock one is not used on a phone that has both. Publish the new version on the community's server, from the dashboard's Language pack page; no app release is needed.
 
 ### `trained-on`
 

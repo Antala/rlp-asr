@@ -295,7 +295,7 @@ Recordings come from refugees whose families may still be in a conflict zone. Th
 - A recording is imported only if its speaker is listed, has not withdrawn consent, and has `training` among their consent scopes.
 - If a speaker is listed more than once, the rows are merged to fail closed: a withdrawal in any row wins, and only scopes present in every row count. The command warns about each repeated speaker.
 - Output files are named by recording id, and an id that is not a plain file name is excluded, so nothing is written outside the output directory.
-- A validation's `corrected_text` replaces the recording's text. A `bad` verdict without a correction excludes the recording, and so does empty text.
+- A validation's `corrected_text` replaces the recording's text, which the app exports as its speaker saved it. A `bad` verdict without a correction excludes the recording, and so does empty text. A validation counts only when its validator is listed in `speakers.jsonl` and has not withdrawn, so a withdrawn checker's corrections and rejections never reach a dataset.
 - Consent audio is never read or copied. Only audio under `audio/` in the export is imported.
 - The metadata carries only the fields listed above. Nothing about devices, dates, prompts or English glosses is passed on, and nothing is added.
 - Import goes into an empty directory, so files from a speaker who has since withdrawn cannot carry over from an earlier import. When consent is withdrawn, re-import from a fresh export and delete the old dataset.

@@ -147,6 +147,14 @@ def corrected_texts(validations: list[dict]) -> dict[str, str]:
     return {row["recording"]: row["corrected_text"] for row in validations if row.get("corrected_text") is not None}
 
 
+def current_checks(validations: list[dict], speakers: dict[str, dict]) -> list[dict]:
+    """The validations whose validator is listed and has not withdrawn."""
+    return [
+        row for row in validations
+        if row.get("validator") in speakers and not speakers[row["validator"]]["withdrawn"]
+    ]
+
+
 def rejected_recordings(validations: list[dict]) -> set[str]:
     """Recordings a validator marked bad without offering a correction."""
     return {row["recording"] for row in validations if row["verdict"] == "bad" and row.get("corrected_text") is None}
@@ -157,11 +165,13 @@ def read_export(archive: zipfile.ZipFile) -> ExportContents:
     recordings = read_jsonl(archive, "manifest.jsonl", MANIFEST_FIELDS)
     speaker_rows = read_jsonl(archive, "speakers.jsonl", SPEAKER_FIELDS, SPEAKER_OPTIONAL_FIELDS, check_speaker_row)
     validations = read_jsonl(archive, "validations.jsonl", VALIDATION_FIELDS, VALIDATION_OPTIONAL_FIELDS)
+    speakers = merge_speaker_rows(speaker_rows)
+    checks = current_checks(validations, speakers)
     return ExportContents(
         recordings=recordings,
-        speakers=merge_speaker_rows(speaker_rows),
-        corrections=corrected_texts(validations),
-        rejected=rejected_recordings(validations),
+        speakers=speakers,
+        corrections=corrected_texts(checks),
+        rejected=rejected_recordings(checks),
         duplicate_ids=set(repeated(row["id"] for row in recordings)),
         duplicate_speakers=repeated(row["speaker"] for row in speaker_rows),
         members=set(archive.namelist()),

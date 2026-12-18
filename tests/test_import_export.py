@@ -63,6 +63,7 @@ def export(tmp_path):
         speaker("spk-a"),
         speaker("spk-gone", withdrawn=True),
         speaker("spk-phrasebook", scopes=("phrasebook", "share")),
+        speaker("spk-b"),
     ]
     validations = [
         {"recording": "r-corrected", "validator": "spk-b", "verdict": "ok", "corrected_text": KHA},
@@ -99,6 +100,22 @@ def test_validation_corrections_replace_text(export, tmp_path):
     texts = {row["file_name"]: row["text"] for row in read_metadata(out)}
     assert texts["audio/r-corrected.flac"] == KHA
     assert texts["audio/r-filled-empty.flac"] == KA + KHA
+
+
+def test_ignores_checks_by_a_withdrawn_or_unlisted_validator(tmp_path):
+    recordings = [recording("r-a", "spk-a", text=KA), recording("r-b", "spk-a", text=KA)]
+    speakers = [speaker("spk-a"), speaker("spk-gone", withdrawn=True)]
+    validations = [
+        {"recording": "r-a", "validator": "spk-gone", "verdict": "bad", "corrected_text": KHA},
+        {"recording": "r-a", "validator": "spk-missing", "verdict": "ok", "corrected_text": KHA + KA},
+        {"recording": "r-b", "validator": "spk-gone", "verdict": "bad", "corrected_text": None},
+        {"recording": "r-b", "validator": "spk-missing", "verdict": "bad", "corrected_text": None},
+        {"recording": "r-b", "verdict": "bad", "corrected_text": None},
+    ]
+    out = tmp_path / "dataset"
+    report = import_export(write_export(tmp_path / "export.zip", recordings, speakers, validations), out)
+    assert {row["file_name"]: row["text"] for row in read_metadata(out)} == {"audio/r-a.flac": KA, "audio/r-b.flac": KA}
+    assert report.excluded == {}
 
 
 def test_metadata_carries_only_whitelisted_fields(export, tmp_path):

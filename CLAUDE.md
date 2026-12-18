@@ -18,7 +18,7 @@ src/rlp_asr/models.py, transcribe.py, audio.py, mms.py
 Verify with `make test` (pytest) and `make coverage` (80% floor), and after a change to fine-tuning or export, `make test-train` (needs the `train` extra).
 
 - The export zip is a contract with `rlp-app`. A change to it lands in both repos on one branch, app first.
-- The `asr_models` entry `release` writes is part of the language pack format, a contract with `rlp-app`, `rlp-backend` and `rlp-docs`. A change to it lands in all four on one branch, app first; check with `make test-app` in rlp-backend.
+- The `asr_models` entry `release` writes is part of the language pack format, a contract with `rlp-app`, `rlp-backend` and `rlp-docs`. A change to it lands in all four on one branch, app first; `tests/test_release.py` checks it against the keys rlp-app's pack reader requires.
 - `import-export` decides who is in a dataset: a withdrawn speaker, a missing scope or a malformed row is excluded, and a malformed file stops the import before anything is written. Loosening any of that is a community decision, not a fix.
 - Tests use generated audio and made-up text. Never commit a recording, a transcript or an export, and never commit a dataset built from one.
 - A run's, export's or release's `speakers.txt` lists speaker ids so `trained-on` can trace a withdrawal: it stays with the steward and is never published, committed or logged.
